@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="zh-tw" prefix="og: http://ogp.me/ns#">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>超越 epoll 的效能邊界 - 用 Rust 所有權模型駕馭 Linux io_uring 非同步管線</title>
+
+  <meta property="og:site_name" content="Simply Patrick"/>
+  <meta property="og:url" content="https://blog.simplypatrick.com/posts/2026/12-03-rust-io-uring-beyond-epoll/"/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:image" content="https://lh3.googleusercontent.com/-GqbL2_hPq9Y/UC9brHyHa1I/AAAAAAAAEoY/rGGtCNWe3Vw/s800/patrick.jpg"/>
+
+  <link rel="preload" href="/fonts/Arvo-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/fonts/Julee-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/fonts/JustMeAgainDownHere-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link href="https://netdna.bootstrapcdn.com/bootstrap/3.1.1/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-7tY7Dc2Q8WQTKGz2Fa0vC4dWQo07N4mJjKvHfIGnxuC4vPqFGFQppd9b3NWpf18/" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link href="/css/bootstrap-toc.css" rel="stylesheet">
+<link href="https://netdna.bootstrapcdn.com/font-awesome/4.0.3/css/font-awesome.css" rel="stylesheet" integrity="sha384-+2PnMSZobRWHUFuaarq2tDCtf7FFSZpeMRVRe7C0l8bRZMBTjUinKl1AuYRON/A2" crossorigin="anonymous" referrerpolicy="no-referrer">
+
+<link href="/css/prism.css" rel="stylesheet" />
+<link href="/css/blog.css?v=a843a2abbaf2a67988879b8c47bc6ca4" rel="stylesheet">
+
+
+
+<link href="/images/favicon.ico" rel="shortcut icon" type="image/x-icon" />
+
+  <meta property="og:site_name" content="Simply Patrick"/>
+  <meta property="og:url" content="https://blog.simplypatrick.com/posts/2026/12-03-rust-io-uring-beyond-epoll/"/>
+  <meta property="og:title" content="超越 epoll 的效能邊界 - 用 Rust 所有權模型駕馭 Linux io_uring 非同步管線"/>
+  <meta property="og:type" content="article"/>
+  <meta property="og:article:published_time" content="2026-12-03 00:00:00 -0800 -0800"/>
+  
+  <meta property="og:article:tag" content="rust"/>
+  
+  <meta property="og:article:tag" content="linux"/>
+  
+  <meta property="og:article:tag" content="performance"/>
+  
+  <meta property="og:article:author" content="Patrick Tsai"/>
+</head>
+<body>
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div class="container" id="main">
+    <div class="row">
+      <header class="site-banner" data-pagefind-ignore>
+  <div class="row">
+    <div class="col-md-9">
+      <div class="banner-title">
+        <a href="/">Simply Patrick</a>
+        <small class="banner-subtitle">Hopes can always go up, tears can only come down.</small>
+      </div>
+    </div>
+    <div class="col-md-3 text-right">
+      <ul class="social-links list-inline">
+        <li><a href="https://www.threads.net/@p47rick.tsai" aria-label="Threads" target="_blank" rel="noopener"><i class="fa fa-at" aria-hidden="true"></i></a></li>
+        <li><a href="https://twitter.com/PatrickSimply" aria-label="Twitter"><i class="fa fa-twitter" aria-hidden="true"></i></a></li>
+        <li><a href="https://www.facebook.com/yinghau76" aria-label="Facebook"><i class="fa fa-facebook" aria-hidden="true"></i></a></li>
+        <li><a href="https://www.linkedin.com/in/yinghau76" aria-label="LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i></a></li>
+        <li><a href="https://github.com/p47t" aria-label="GitHub"><i class="fa fa-github-alt" aria-hidden="true"></i></a></li>
+      </ul>
+    </div>
+  </div>
+</header>
+
+      <nav class="navbar navbar-default" aria-label="Primary" data-pagefind-ignore>
+  <div class="container-fluid">
+    
+    <div class="navbar-header">
+      <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1" aria-expanded="false" aria-controls="bs-example-navbar-collapse-1">
+        <span class="sr-only">Toggle navigation</span>
+        <span class="icon-bar" aria-hidden="true"></span>
+        <span class="icon-bar" aria-hidden="true"></span>
+        <span class="icon-bar" aria-hidden="true"></span>
+      </button>
+      <a class="navbar-brand" href="/posts/">posts</a>
+      <a class="navbar-brand" href="/tils/">TILs</a>
+    </div>
+
+    
+    <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
+      <ul class="nav navbar-nav">
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-categories-menu">categories <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-categories-menu" class="dropdown-menu">
+          
+            <li><a href="/categories/android">android <span class="badge">2</span></a></li>
+          
+            <li><a href="/categories/business">business <span class="badge">26</span></a></li>
+          
+            <li><a href="/categories/career">career <span class="badge">20</span></a></li>
+          
+            <li><a href="/categories/development">development <span class="badge">58</span></a></li>
+          
+            <li><a href="/categories/programming">programming <span class="badge">265</span></a></li>
+          
+            <li><a href="/categories/web">web <span class="badge">11</span></a></li>
+          
+          </ul>
+        </li>
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-tags-menu">tags <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-tags-menu" class="dropdown-menu">
+          
+            
+            <li><a href="/tags/ai">ai <span class="badge">35</span></a></li>
+            
+          
+            
+            <li><a href="/tags/ai-assisted">ai-assisted <span class="badge">26</span></a></li>
+            
+          
+            
+            <li><a href="/tags/android">android <span class="badge">24</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/architecture">architecture <span class="badge">4</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/book">book <span class="badge">30</span></a></li>
+            
+          
+            
+            <li><a href="/tags/c">c <span class="badge">3</span></a></li>
+            
+          
+            
+            <li><a href="/tags/c&#43;&#43;">c&#43;&#43; <span class="badge">27</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/cli">cli <span class="badge">3</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/computer-vision">computer-vision <span class="badge">8</span></a></li>
+            
+          
+            
+            <li><a href="/tags/concurrency">concurrency <span class="badge">3</span></a></li>
+            
+          
+            
+            <li><a href="/tags/database">database <span class="badge">4</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/dotnet">dotnet <span class="badge">62</span></a></li>
+            
+          
+            
+            <li><a href="/tags/embedded">embedded <span class="badge">10</span></a></li>
+            
+          
+            
+            <li><a href="/tags/emulator">emulator <span class="badge">7</span></a></li>
+            
+          
+            
+            <li><a href="/tags/game-dev">game-dev <span class="badge">10</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/git">git <span class="badge">16</span></a></li>
+            
+          
+            
+            <li><a href="/tags/go">go <span class="badge">6</span></a></li>
+            
+          
+            
+            <li><a href="/tags/google">google <span class="badge">39</span></a></li>
+            
+          
+            
+            <li><a href="/tags/gui">gui <span class="badge">32</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/ios">ios <span class="badge">8</span></a></li>
+            
+          
+            
+            <li><a href="/tags/java">java <span class="badge">31</span></a></li>
+            
+          
+            
+            <li><a href="/tags/javascript">javascript <span class="badge">12</span></a></li>
+            
+          
+            
+            <li><a href="/tags/linux">linux <span class="badge">10</span></a></li>
+            
+          
+            
+            <li><a href="/tags/macos">macos <span class="badge">4</span></a></li>
+            
+          
+            
+            <li><a href="/tags/microsoft">microsoft <span class="badge">63</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/opencv">opencv <span class="badge">7</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/performance">performance <span class="badge">36</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/productivity">productivity <span class="badge">18</span></a></li>
+            
+          
+            
+            <li><a href="/tags/python">python <span class="badge">12</span></a></li>
+            
+          
+            
+            <li><a href="/tags/ruby">ruby <span class="badge">21</span></a></li>
+            
+          
+            
+            <li><a href="/tags/rust">rust <span class="badge">64</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/software-engineering">software-engineering <span class="badge">43</span></a></li>
+            
+          
+            
+            <li><a href="/tags/tooling">tooling <span class="badge">113</span></a></li>
+            
+          
+            
+            <li><a href="/tags/tools">tools <span class="badge">11</span></a></li>
+            
+          
+            
+            <li><a href="/tags/typescript">typescript <span class="badge">3</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/web">web <span class="badge">27</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/work">work <span class="badge">39</span></a></li>
+            
+          
+            
+          
+          </ul>
+        </li>
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-series-menu">series <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-series-menu" class="dropdown-menu">
+          
+            <li><a href="/series/fuchsia-dev">fuchsia dev <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/jetpack-compose">jetpack-compose <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/jev-ai">jev ai <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/modern-c&#43;&#43;">modern c&#43;&#43; <span class="badge">4</span></a></li>
+          
+            <li><a href="/series/modern-concurrency">modern concurrency <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/rust-52-projects">rust-52-projects <span class="badge">34</span></a></li>
+          
+            <li><a href="/series/tiny-llm-runner-deep-dive">tiny-llm-runner-deep-dive <span class="badge">9</span></a></li>
+          
+            <li><a href="/series/zeroclaw">zeroclaw <span class="badge">5</span></a></li>
+          
+          </ul>
+        </li>
+      </ul>
+      <search>
+        <form class="navbar-form navbar-left" action="/search/" method="get">
+          <div class="form-group">
+            <label for="nav-search-input" class="visually-hidden">Search posts</label>
+            <input id="nav-search-input" class="form-control" type="search" name="q" placeholder="search">
+          </div>
+          <button type="submit" class="btn btn-default">submit</button>
+        </form>
+      </search>
+      <ul class="nav navbar-nav navbar-right">
+        <li><a href="/pages/about">about</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+    </div>
+
+  <div class="row">
+    <main id="main-content" class="col-md-9" data-pagefind-body>
+          <div class="row">
+      <div class="col-xs-6">
+        
+        <section id="prev" class="text-left">
+          <a class="previous" href="/posts/2026/11-07-ghosptt-webgpu-terminal/">
+            <span class="glyphicon glyphicon-circle-arrow-left"></span>
+            GhosPTT 終端機實驗
+          </a>
+        </section>
+        
+      </div>
+      <div class="col-xs-6">
+        
+      </div>
+    </div>
+      <h1 class="post-title" data-pagefind-meta="title">超越 epoll 的效能邊界</h1>
+      
+      <div class="post-subtitle">用 Rust 所有權模型駕馭 Linux io_uring 非同步管線</div>
+      
+      <div class="post-meta">
+        <span class="post-date">December 3, 2026</span>
+        
+        <a href="/categories/programming"><span class="label label-info">programming</span></a>
+        
+        
+        <a href="/tags/rust"><span class="label label-primary">rust</span></a>
+        
+        <a href="/tags/linux"><span class="label label-primary">linux</span></a>
+        
+        <a href="/tags/performance"><span class="label label-primary">performance</span></a>
+        
+        
+
+      </div>
+      <div class="post-content">
+        <p>在 Rust 非同步生態中，以 <code>tokio</code> 為首、基於 <code>epoll</code> 的 readiness-based 模型已經非常成熟，足以支撐絕大多數高併發網路服務。不過一旦把場景推向極端——例如百萬級 PPS 的代理伺服器、直接榨乾 NVMe SSD 頻寬的儲存引擎，或是對尾端延遲（tail latency）斤斤計較的零拷貝管線——這套沿用二十多年的機制就會撞上硬體與核心邊界的物理極限。</p>
+<p>這篇文章從工程實戰的角度切入，拆解 <code>io_uring</code> 的 completion-based 模型究竟怎麼跨過 <code>epoll</code> 的天花板、為什麼它遇上 Rust 的借用檢查器與同步 <code>Drop</code> 會直接引爆 use-after-free，以及 Rust 社群在 <code>compio</code>、<code>monoio</code>、<code>glommio</code>、<code>tokio-uring</code> 等實作中，如何靠所有權轉移與 thread-per-core 架構收斂出兼顧安全與效能的解方（以及背後必須承擔的維護與生態取捨）。</p>
+<h2 id="瓶頸所在為什麼成熟如-epoll-也會撞上天花板">瓶頸所在：為什麼成熟如 epoll 也會撞上天花板</h2>
+<p><code>epoll</code> 之所以在高吞吐 I/O 場景顯露疲態，核心原因在於它的模型將「通知」與「執行」切開，且無法繞過使用者空間（user space）拷貝與阻塞式磁碟 I/O 的歷史包袱。</p>
+<figure>
+    <img src="/posts/2026/12-03-rust-io-uring-beyond-epoll/01-epoll-vs-io-uring.svg" alt="epoll (readiness-based) 與 io_uring (completion-based) 架構對比圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 1：epoll 的 readiness-based 雙階段系統呼叫與 io_uring 的 completion-based 共享環形佇列對比</figcaption>
+  </figure>
+<h3 id="通知與執行分離的系統呼叫開銷">通知與執行分離的系統呼叫開銷</h3>
+<p><code>epoll</code> 屬於 readiness-based（就緒驅動）模型：kernel 先透過 <code>epoll_wait()</code> 告訴應用程式「這批 fd 已經有資料可讀」（第一次 syscall），應用程式收到事件後，再逐一呼叫 <code>read()</code> 或 <code>recv()</code> 把資料搬出來（第二次 syscall）；若還需要寫回回應，又會多一次 <code>write()</code>。</p>
+<p>在早年單次系統呼叫只需幾十奈秒的年代，這點開銷微不足道。但自從 Spectre、Meltdown 等微架構漏洞修補（如 KPTI 頁表隔離與 retpoline）成為常態後，每次跨越使用者空間與核心空間（kernel space）的 <strong>mode switch</strong>（特權級切換，主要成本來自 KPTI 的 TLB 沖刷與 syscall 進出路徑）代價大幅攀升。當服務面對百萬級小封包時，CPU 光是花在反覆進出核心態上的時間，就足以壓垮實際業務邏輯的吞吐量。</p>
+<h3 id="緩衝區拷貝與快取汙染">緩衝區拷貝與快取汙染</h3>
+<p>傳統 <code>read(fd, buf, len)</code> 的介面契約，決定了資料必須先由硬體進到核心空間的 socket buffer 或 page cache，再由 CPU 執行 <code>memcpy</code> 複製到使用者空間提供的 <code>buf</code>。在百萬級 QPS 或 100Gbps 網路環境下，這些重複的記憶體拷貝不只吞掉大量 CPU 週期與記憶體頻寬，更致命的是會不斷把熱資料擠出 L1/L2 cache，造成嚴重的 cache miss 與延遲抖動。</p>
+<h3 id="磁碟-io-的假非同步">磁碟 I/O 的假非同步</h3>
+<p>不少開發者剛接觸非同步 I/O 時會誤以為 <code>epoll</code> 也能處理檔案讀寫。事實上在現代 Linux 核心的 VFS 語意裡（<code>epoll_ctl(2)</code> man page 亦已明載），一般檔案（regular files）被視為「永遠處於就緒狀態」，直接拿一般檔案的 fd 呼叫 <code>epoll_ctl()</code> 會收到 <code>EPERM</code> 錯誤；就算強行加上 <code>O_NONBLOCK</code>，呼叫 <code>read()</code> 遇到資料不在 page cache 時，依然會直接阻塞整個 OS 執行緒等待磁碟回應。</p>
+<p>因此像 <code>tokio::fs</code> 這類標準非同步檔案 API，底層其實是把阻塞式 <code>pread()</code> / <code>pwrite()</code> 丟進專屬的阻塞執行緒池（<code>spawn_blocking</code>）來模擬非同步介面。至於 Linux 早期推出的原生非同步介面 <code>libaio</code>，又受限於必須開啟 <code>O_DIRECT</code>、不支援緩衝 I/O，且遇到檔案 metadata 更新或空間配置時仍會默默退回阻塞式呼叫。對於重度儲存系統來說，這兩條路都算不上真正的解法。</p>
+<h2 id="io_uring-運作機制雙環形緩衝區的架構設計">io_uring 運作機制：雙環形緩衝區的架構設計</h2>
+<p>為了徹底解決這套老問題，Jens Axboe 在 2019 年（Linux 5.1）引入了 <code>io_uring</code>，將 Linux 的網路與儲存 I/O 統一帶向 <strong>completion-based</strong>（完成驅動）模型。</p>
+<p><code>io_uring</code> 的設計核心非常乾淨：與其每次操作都跨越系統呼叫邊界傳遞參數，不如透過 <code>mmap</code> 在使用者空間與核心空間之間建立共享記憶體，配置兩個在<strong>使用者空間側無鎖</strong>（lock-free）的單生產者單消費者（SPSC）環形緩衝區（ring buffer），並以 acquire/release 記憶體屏障（memory barrier）同步 <code>head</code> 與 <code>tail</code> 索引（註：kernel 內部在張貼完成事件時仍會使用 <code>completion_lock</code> 協調多來源寫入）：</p>
+<ul>
+<li><strong>Submission Queue</strong>（SQ）：由使用者空間扮演生產者，將操作描述寫入固定 64 bytes 的 <code>SQE</code>（Submission Queue Entry，涵蓋 read、write、accept、fsync 等操作），再更新 <code>tail</code> 指標；kernel 則從 <code>head</code> 讀取請求。</li>
+<li><strong>Completion Queue</strong>（CQ）：由 kernel 扮演生產者，在 I/O 真正完成（包含 <code>O_DIRECT</code> 的硬體 DMA 或一般 socket / page cache 的核心資料搬運）後，寫入 16 bytes 的 <code>CQE</code>（Completion Queue Entry，攜帶回傳值與 <code>user_data</code> 識別碼）並更新 <code>tail</code>；使用者空間直接從共享記憶體收割結果，完全不必再發起一次讀取 syscall。</li>
+</ul>
+<figure>
+    <img src="/posts/2026/12-03-rust-io-uring-beyond-epoll/02-io-uring-architecture.svg" alt="Linux io_uring 共享記憶體 SQ 與 CQ 雙環形緩衝區架構圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 2：透過 mmap 共享的 SQ 與 CQ 雙環形緩衝區，以及 SQPOLL 與 registered buffers 運作路徑</figcaption>
+  </figure>
+<p>這套雙環結構加上後續核心版本的演進，帶來了幾個關鍵維度的效能躍遷：</p>
+<ol>
+<li><strong>批次處理與請求串接</strong>（batching / linking）：應用程式可以在使用者空間連續填入數十個甚至數百個 <code>SQE</code>，最後只呼叫一次 <code>io_uring_enter()</code> 通知 kernel 一次消化並等待指定數量的完成事件，把系統呼叫成本攤薄到近乎為零。若多個 I/O 有先後相依性（例如先 <code>read</code> 再 <code>write</code>），還能透過 <code>IOSQE_IO_LINK</code> 旗標直接交給 kernel 內部串接執行，連中間喚醒使用者空間的來回都省了。</li>
+<li><strong>SQPOLL 與降低中斷開銷</strong>（<code>SQPOLL</code> / <code>COOP_TASKRUN</code> / <code>SINGLE_ISSUER</code>）：初始化時啟用 <code>IORING_SETUP_SQPOLL</code>，kernel 會拉起一個專屬核心執行緒持續輪詢 SQ，高負載活躍期間可達真正的 zero-syscall；實務上需搭配 <code>sq_thread_idle</code> 設定休眠門檻，待核心輪詢執行緒休眠後再檢查 <code>IORING_SQ_NEED_WAKEUP</code> 喚醒。如果不想多養一顆核心執行緒，Linux 5.19 起也提供 <code>IORING_SETUP_COOP_TASKRUN</code>（避免每次完成都發送 IPI 中斷打斷使用者空間）與 <code>IORING_SETUP_SINGLE_ISSUER</code>（向 kernel 宣告單一執行緒提交，啟用內部無鎖快路徑），往往能在更低 CPU 成本下拿到接近的收益。</li>
+<li><strong>已註冊資源與緩衝區池</strong>（registered buffers / files / buffer rings）：透過 <code>IORING_REGISTER_BUFFERS</code> 與 <code>IORING_REGISTER_FILES</code> 預先向 kernel 註冊緩衝區與檔案描述子，kernel 會一次性鎖定（pin）實體記憶體頁並快取檔案參考，省去每次 I/O 的 <code>get_user_pages()</code> 頁表鎖定與 <code>fget()</code> / <code>fput()</code> 原子計數開銷。面對數十萬條長連線時，還能進一步搭配 Linux 5.19 引入的 provided buffer rings（<code>IORING_REGISTER_PBUF_RING</code>）與 multishot recv，讓 kernel 在資料真正抵達時才從共享池裡挑一塊緩衝區填入，徹底省掉「每條閒置連線預先綁死一塊緩衝區」的記憶體浪費。</li>
+</ol>
+<h2 id="rust-碰上的大麻煩借用檢查器與-kernel-非同步寫入的衝突">Rust 碰上的大麻煩：借用檢查器與 kernel 非同步寫入的衝突</h2>
+<p>既然 <code>io_uring</code> 在網路與磁碟 I/O 上都如此強悍，為什麼標準 <code>tokio</code> 生態沒有直接把底層全換成 <code>io_uring</code>？關鍵就卡在 <strong>Rust 的非同步取消機制</strong>（cancellation）與 <strong>kernel 非同步寫入生命週期</strong>之間的根本衝突。</p>
+<p>傳統 <code>tokio</code>（基於 <code>epoll</code>）的 <code>AsyncRead</code> 介面透過可變借用 <code>&amp;mut [u8]</code> 來操作緩衝區。看看下面這段在網路服務裡隨處可見的超時取消程式碼：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-rust" data-lang="rust"><span style="display:flex;"><span><span style="color:#66d9ef">use</span> std::time::Duration;
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">use</span> tokio::io::AsyncReadExt;
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">use</span> tokio::net::TcpStream;
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">async</span> <span style="color:#66d9ef">fn</span> <span style="color:#a6e22e">read_with_timeout</span>(socket: <span style="color:#66d9ef">&amp;</span><span style="color:#a6e22e">mut</span> TcpStream) -&gt; <span style="color:#a6e22e">std</span>::io::Result<span style="color:#f92672">&lt;</span><span style="color:#66d9ef">usize</span><span style="color:#f92672">&gt;</span> {
+</span></span><span style="display:flex;"><span>    <span style="color:#75715e">// 1. Vec 本體（ptr, len, cap）在 Future 狀態機內，實際緩衝區資料在堆積，生命週期受限於此函式作用域
+</span></span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">let</span> <span style="color:#66d9ef">mut</span> buf <span style="color:#f92672">=</span> <span style="color:#a6e22e">vec!</span>[<span style="color:#ae81ff">0</span><span style="color:#66d9ef">u8</span>; <span style="color:#ae81ff">1024</span>];
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>    tokio::<span style="color:#a6e22e">select!</span> {
+</span></span><span style="display:flex;"><span>        <span style="color:#75715e">// 2. 只傳入可變借用 &amp;mut buf；在 epoll 模式下，read(2) 是同步系統呼叫，尚未就緒前不會把指標留在 kernel
+</span></span></span><span style="display:flex;"><span>        res <span style="color:#f92672">=</span> socket.read(<span style="color:#f92672">&amp;</span><span style="color:#66d9ef">mut</span> buf) <span style="color:#f92672">=&gt;</span> {
+</span></span><span style="display:flex;"><span>            res
+</span></span><span style="display:flex;"><span>        }
+</span></span><span style="display:flex;"><span>        _ <span style="color:#f92672">=</span> tokio::time::sleep(Duration::from_millis(<span style="color:#ae81ff">10</span>)) <span style="color:#f92672">=&gt;</span> {
+</span></span><span style="display:flex;"><span>            <span style="color:#75715e">// 3. 超時分支勝出！socket.read() 的 Future 立即被 drop，結束對 buf 的借用
+</span></span></span><span style="display:flex;"><span>            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, <span style="color:#e6db74">&#34;read timeout&#34;</span>))
+</span></span><span style="display:flex;"><span>        }
+</span></span><span style="display:flex;"><span>    }
+</span></span><span style="display:flex;"><span>    <span style="color:#75715e">// 4. 函式返回，buf 離開作用域並立即被釋放（free），記憶體歸還給 allocator
+</span></span></span><span style="display:flex;"><span>}</span></span></code></pre></div>
+
+<p>在 <code>epoll</code> 模型下，這段程式碼<strong>完全安全</strong>。因為 <code>read(2)</code> 是同步完成的系統呼叫；當 <code>socket.read(&amp;mut buf)</code> 在等待就緒階段被取消並 drop 時，kernel 頂多只在 <code>epoll</code> 裡監聽 fd 的可讀事件，從頭到尾根本不持有 <code>buf</code> 的記憶體位址。<code>buf</code> 離開作用域被釋放，不會留下任何懸空指標。</p>
+<p>但如果把底層直接換成 <code>io_uring</code>，情況就會完全失控：</p>
+<figure>
+    <img src="/posts/2026/12-03-rust-io-uring-beyond-epoll/03-rust-drop-uaf.svg" alt="Rust Future Drop 與 io_uring 非同步寫入導致 use-after-free 時序圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 3：當 Rust Future 因 select! 超時被 drop 而釋放緩衝區後，kernel 仍可能在操作完成時往該舊位址寫入資料</figcaption>
+  </figure>
+<ol>
+<li>當 <code>socket.read(&amp;mut buf)</code> 第一次被 <code>poll</code> 時，runtime 就必須把 <code>buf</code> 的原始指標（raw pointer）寫進 <code>SQE</code> 並提交給 kernel，由 kernel 在後續完成 I/O 時將資料非同步寫入該位址（例如一般 socket 讀取時的核心 <code>copy_to_iter</code> / <code>memcpy</code>，或是 <code>O_DIRECT</code> 磁碟讀取時的硬體 DMA）。</li>
+<li>10 毫秒後超時觸發，<code>tokio::select!</code> 依照 Rust 慣例<strong>同步 drop</strong> 尚未完成的 <code>read</code> <code>Future</code>。</li>
+<li>借用關係解除，<code>buf</code> 離開作用域被 allocator 回收；緊接著，allocator 可能把同一段記憶體重新分配給其他敏感資料（例如使用者的 session token 或金鑰緩衝區）。</li>
+<li>此時遠端封包或磁碟資料終於抵達，對使用者空間釋放行為毫不知情的 kernel 忠實完成先前提交的 <code>SQE</code>，將資料直接寫進那塊舊位址。</li>
+</ol>
+<p>結果就是無聲無息的 <strong>use-after-free</strong>（UAF）與 <strong>memory corruption</strong>，直接擊穿 Rust 最核心的記憶體安全保證。</p>
+<h3 id="為什麼單靠-pin-也救不了這件事">為什麼單靠 <code>Pin</code> 也救不了這件事</h3>
+<p>不少熟悉 Rust <code>async</code> 底層的開發者第一反應會問：既然 <code>Future</code> 本身是被 <code>Pin&lt;&amp;mut Self&gt;</code> 釘在記憶體裡的，難道 <code>Pin</code> 保護不了 <code>buf</code> 嗎？</p>
+<p>答案是否定的。<code>Pin</code> 提供的保證是「物件在被 drop <strong>之前</strong>不會在記憶體裡搬家」，它完全無法阻止呼叫端<strong>提早 drop</strong> 這個 <code>Future</code>。Rust 目前既沒有強制必須走到終點的 linear types，<code>async Drop</code> 至今也仍未穩定（nightly 仍在推進）——任何 <code>.await</code> 點都可能被 <code>select!</code> 取消或被任務中止，而 <code>Drop::drop(&amp;mut self)</code> 必須同步返回。只要 <code>buf</code> 的所有權還綁在呼叫端的區域變數裡，就無法保證它能活到 kernel 寫入 <code>CQE</code> 的那一刻。</p>
+<h2 id="架構解方所有權轉移與-thread-per-core-模型">架構解方：所有權轉移與 thread-per-core 模型</h2>
+<p>既然借用模型與 completion-based I/O 在本質上不相容，Rust 社群在 <code>compio</code>、<code>monoio</code>、<code>glommio</code> 與 <code>tokio-uring</code> 等實作中，收斂出了兩套核心設計原則。</p>
+<figure>
+    <img src="/posts/2026/12-03-rust-io-uring-beyond-epoll/04-ownership-thread-per-core.svg" alt="Rust ownership passing (IoBuf) 與 thread-per-core 架構圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 4：透過 IoBuf 所有權轉移將緩衝區託管給 runtime，並結合 thread-per-core 消除跨執行緒鎖開銷</figcaption>
+  </figure>
+<h3 id="所有權移交ownership-passing--iobuf">所有權移交（ownership passing / IoBuf）</h3>
+<p>既然 <code>&amp;mut [u8]</code> 借用無法把記憶體生命週期延展到 kernel 完成為止，解法就是改為<strong>直接移交所有權</strong>。這類框架會定義 <code>IoBuf</code> / <code>IoBufMut</code> trait，要求緩衝區滿足 <code>Unpin + 'static</code> 且指標穩定（runtime 內部會以 <code>Box::pin</code> 管理），因此無法直接傳入受限於函式堆疊生命週期的區域陣列引用，實務上通常使用 <code>Vec&lt;u8&gt;</code>、<code>Box&lt;[u8]&gt;</code> 或 <code>bytes::BytesMut</code>，並強制呼叫端把整個緩衝區的所有權 move 進非同步操作，等 I/O 完成後再連同結果一起歸還：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-rust" data-lang="rust"><span style="display:flex;"><span><span style="color:#66d9ef">use</span> std::time::Duration;
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">use</span> monoio::io::AsyncReadRent;
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">use</span> monoio::net::TcpStream;
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">async</span> <span style="color:#66d9ef">fn</span> <span style="color:#a6e22e">read_with_ownership</span>(socket: <span style="color:#66d9ef">&amp;</span><span style="color:#a6e22e">mut</span> TcpStream) -&gt; <span style="color:#a6e22e">std</span>::io::Result<span style="color:#f92672">&lt;</span>Vec<span style="color:#f92672">&lt;</span><span style="color:#66d9ef">u8</span><span style="color:#f92672">&gt;&gt;</span> {
+</span></span><span style="display:flex;"><span>    <span style="color:#75715e">// 1. 建立堆積緩衝區，目前所有權屬於當前函式
+</span></span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">let</span> buf <span style="color:#f92672">=</span> <span style="color:#a6e22e">vec!</span>[<span style="color:#ae81ff">0</span><span style="color:#66d9ef">u8</span>; <span style="color:#ae81ff">1024</span>];
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>    <span style="color:#75715e">// 2. 將 buf 的所有權完整 move 進 read()；await 期間呼叫端完全無法存取或釋放 buf
+</span></span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">let</span> read_fut <span style="color:#f92672">=</span> socket.read(buf);
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>    monoio::<span style="color:#a6e22e">select!</span> {
+</span></span><span style="display:flex;"><span>        <span style="color:#75715e">// 3a. 正常完成：kernel 寫入 CQE 後，runtime 才將結果與 buf 所有權一併歸還
+</span></span></span><span style="display:flex;"><span>        <span style="color:#75715e">//     註：monoio 的 IoBufMut for Vec&lt;u8&gt; 在完成時已自動 set_len(n)，無須手動 truncate
+</span></span></span><span style="display:flex;"><span>        (res, buf) <span style="color:#f92672">=</span> read_fut <span style="color:#f92672">=&gt;</span> {
+</span></span><span style="display:flex;"><span>            <span style="color:#66d9ef">let</span> _n <span style="color:#f92672">=</span> res<span style="color:#f92672">?</span>;
+</span></span><span style="display:flex;"><span>            Ok(buf)
+</span></span><span style="display:flex;"><span>        }
+</span></span><span style="display:flex;"><span>        <span style="color:#75715e">// 3b. 超時取消：read_fut 被 drop 時，自訂 Drop 不會立刻 free buf，
+</span></span></span><span style="display:flex;"><span>        <span style="color:#75715e">//     而是把 buf 所有權轉交給底層 io_uring driver 扣留，並嘗試送出 IORING_OP_ASYNC_CANCEL；
+</span></span></span><span style="display:flex;"><span>        <span style="color:#75715e">//     直到 CQ 收到對應的 CQE 確認 kernel 不再寫入該位址後，才真正釋放記憶體
+</span></span></span><span style="display:flex;"><span>        _ <span style="color:#f92672">=</span> monoio::time::sleep(Duration::from_millis(<span style="color:#ae81ff">10</span>)) <span style="color:#f92672">=&gt;</span> {
+</span></span><span style="display:flex;"><span>            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, <span style="color:#e6db74">&#34;read timeout&#34;</span>))
+</span></span><span style="display:flex;"><span>        }
+</span></span><span style="display:flex;"><span>    }
+</span></span><span style="display:flex;"><span>}</span></span></code></pre></div>
+
+<p>這個設計把 Rust 所有權模型的優勢直接對應到 I/O 生命週期上：</p>
+<ul>
+<li><strong>編譯期隔離</strong>：一旦把 <code>buf</code> move 進 <code>socket.read(buf)</code>，編譯器就會強制阻止呼叫端在 <code>.await</code> 完成前再次碰觸這塊記憶體，從型別層面杜絕讀寫競爭。</li>
+<li><strong>Runtime 託管與安全取消</strong>：就算外層 <code>select!</code> 半途 drop 掉 <code>read_fut</code>，<code>Future</code> 內部的自訂 <code>Drop</code> 實作也不會釋放 <code>buf</code>，而是把 <code>buf</code> 交給底層 <code>io_uring</code> driver 扣留，同時往 SQ 送出 <code>IORING_OP_ASYNC_CANCEL</code>。不過要留意兩個實務細節：第一，cancel 本身是 <strong>best-effort</strong>（若操作已進入完成階段，cancel 可能回傳 <code>-EALREADY</code>，最終仍靠原始操作的 <code>CQE</code> 收尾）；第二，在 CQ 真正收割到該操作的 <code>CQE</code> 之前，這塊緩衝區都不能歸還給 allocator——若 kernel 因外部對端無回應而遲遲不完成該操作，這塊記憶體就會一路被 driver 扣留到整個 ring 銷毀為止，這是換取絕對記憶體安全的必然取捨。</li>
+</ul>
+<p>當然，這套設計也有實際的生態代價：<code>AsyncReadRent</code> 與傳統 <code>tokio::io::AsyncRead</code> 的簽名並不相容。即便 <code>tokio</code> 的 <code>ReadBuf</code> 解決了未初始化記憶體讀取的安全問題，它本質上仍是建立在「polling 契約 + 借用 <code>&amp;mut [u8]</code>」之上，無法單靠替換底層後端就支援 <code>io_uring</code> 的 owned buffer 語意。許多既有的 Rust 網路套件（如 TLS、HTTP 解析層）仍仰賴借用式介面，因此在導入 <code>io_uring</code> runtime 時，往往需要透過轉接層或框架專屬封裝（例如 <code>monoio-http</code>、<code>monoio-rustls</code>、<code>cyper</code>）來避免多餘的緩衝區拷貝。</p>
+<h3 id="thread-per-coreshare-nothing架構">Thread-per-core（share-nothing）架構</h3>
+<p>解決了記憶體安全，接下來要面對的是多核心調度模型與快取親和性的問題。</p>
+<p><code>io_uring</code> 的 SQ 與 CQ 本質上是為<strong>單一執行緒無鎖存取</strong>設計的 SPSC 結構。如果把它硬塞進 <code>tokio</code> 預設的 work-stealing 多執行緒調度器裡，當任務在 Core 0 提交 <code>SQE</code>、中途被偷到 Core 1 執行、最後 <code>CQE</code> 卻回到 Core 0 時，就必須加上 <code>Mutex</code> 保護共享佇列，還得承受跨核心喚醒與 CPU cache 失效的懲罰，把 <code>io_uring</code> 省下的效能又賠了回去。</p>
+<p>因此，<code>compio</code>、<code>monoio</code> 與 <code>glommio</code> 等主打 <code>io_uring</code> 的 Rust runtime 普遍選擇了 <strong>thread-per-core</strong>（share-nothing）架構：</p>
+<ul>
+<li><strong>1:1 資源綁定</strong>：每個 CPU 核心綁定一個專屬的 OS 執行緒，各自持有獨立的 <code>io_uring</code> 實例、本地任務佇列與記憶體池；連入連線則通常交由核心的 <code>SO_REUSEPORT</code> 直接分流到各核心的 listener，核心之間盡可能不共享可變狀態。</li>
+<li><strong>無須 <code>Send</code> 與原子鎖</strong>：因為每個非同步任務從建立到結束都固定在同一個核心上執行，不會跨執行緒遷移，<code>Future</code> 不再被迫要求實作 <code>Send</code>。開發者可以直接用輕量的 <code>Rc&lt;RefCell&lt;T&gt;&gt;</code> 取代昂貴的 <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>，徹底消除原子指令（atomic operations）與鎖競爭的開銷。</li>
+</ul>
+<p>同樣地，thread-per-core 也不是萬靈丹。它的最大取捨在於<strong>負載不均時的尾端延遲</strong>：如果某條連線剛好觸發了耗時的 CPU 密集計算，該核心上的其他連線只能原地排隊，其他閒置核心並不會主動把任務偷過去幫忙。因此這類架構特別適合每個請求耗時均勻、高度 I/O 密集的系統，而遇到重度 CPU 運算時仍需主動卸載到獨立的計算執行緒池。</p>
+<h3 id="實務導入時的生態與環境考量">實務導入時的生態與環境考量</h3>
+<p>在決定把專案導入 <code>io_uring</code> 之前，除了程式模型差異，還必須盤點三個現實條件：<strong>社群維護現況</strong>、<strong>核心版本門檻</strong>，以及<strong>容器與系統安全策略</strong>。</p>
+<p>首先是生態維護狀態。許多早期文章常把 <code>tokio-uring</code>、<code>glommio</code>、<code>monoio</code> 並稱，但截至 2026 年底，各套件的活躍度已有明顯分化：<code>tokio-uring</code> 本質上是 <code>tokio</code> 的相容外掛層（並非獨立 runtime），最後一次發布停在 0.5.0（2024 年 5 月）；<code>glommio</code>（0.9.0，2024 年 3 月）與 <code>monoio</code>（0.2.4，2024 年 8 月）也已有約兩年未推出新版本；目前社群中持續活躍維護且跨平台（支援 Linux <code>io_uring</code>、Windows IOCP 與 macOS polling）的 completion-based runtime 以 <code>compio</code> 為主。啟動新專案時，務必先確認目標套件的維護頻率。</p>
+<table>
+	<thead>
+			<tr>
+					<th>評估面向</th>
+					<th>傳統 <code>tokio</code>（<code>epoll</code>）</th>
+					<th>completion-based runtime（如 <code>compio</code> / <code>monoio</code> / <code>glommio</code>）</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>I/O 模型</td>
+					<td>readiness-based（<code>&amp;mut [u8]</code> 借用）</td>
+					<td>completion-based（<code>IoBuf</code> 所有權移交）</td>
+			</tr>
+			<tr>
+					<td>磁碟 I/O</td>
+					<td><code>spawn_blocking</code> 執行緒池模擬</td>
+					<td>原生非同步磁碟 I/O（含 buffered / direct I/O）</td>
+			</tr>
+			<tr>
+					<td>調度策略</td>
+					<td>work-stealing，抗單任務 CPU 尖峰能力佳</td>
+					<td>thread-per-core，使用者空間無鎖且 cache 局部性極佳</td>
+			</tr>
+			<tr>
+					<td>生態相容性</td>
+					<td>幾乎所有 Rust async crate 原生支援</td>
+					<td>需搭配專屬封裝或轉接層，學習與遷移成本較高</td>
+			</tr>
+			<tr>
+					<td>執行環境限制</td>
+					<td>幾乎所有 Linux 核心與容器預設可用</td>
+					<td>實務建議 Linux 5.10 LTS 以上（<code>monoio</code> 最低 5.6），且需確認核心與容器未停用 <code>io_uring</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>若計畫使用進階特性，下表列出幾個常見 <code>io_uring</code> 功能的最低 Linux 核心版本門檻，方便評估遷移成本：</p>
+<table>
+	<thead>
+			<tr>
+					<th>關鍵特性</th>
+					<th>最低 Linux 核心版本</th>
+					<th>用途說明</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>IORING_OP_ASYNC_CANCEL</code></td>
+					<td>5.5</td>
+					<td>取消飛行中的非同步 I/O 操作（Rust <code>Drop</code> 安全取消關鍵）</td>
+			</tr>
+			<tr>
+					<td><code>IORING_REGISTER_PBUF_RING</code> / multishot recv</td>
+					<td>5.19</td>
+					<td>核心動態挑選緩衝區池，降低大量長連線記憶體佔用</td>
+			</tr>
+			<tr>
+					<td><code>IORING_SETUP_COOP_TASKRUN</code> / <code>SINGLE_ISSUER</code></td>
+					<td>5.19</td>
+					<td>減少 IPI 中斷與啟用單提交者核心無鎖快路徑</td>
+			</tr>
+			<tr>
+					<td><code>kernel.io_uring_disabled</code> sysctl</td>
+					<td>6.6</td>
+					<td>系統層級全域停用或限制非特權行程使用 <code>io_uring</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>最後是部署環境的安全限制。由於 <code>io_uring</code> 早期曾多次爆出核心權限提升漏洞，除了 Docker 與部分雲端 Kubernetes 環境的預設 <code>seccomp</code> 設定檔會封鎖 <code>io_uring_setup</code> 等系統呼叫外，Linux 6.6 起不少發行版與雲端廠商也會直接透過 <code>kernel.io_uring_disabled</code> sysctl 在系統層級停用 <code>io_uring</code>。上線前務必先確認目標環境的 sysctl 與 <code>seccomp</code> 策略，必要時可選用支援自動回退到 <code>epoll</code> / <code>kqueue</code> 後端的 runtime（如 <code>compio</code> 或 <code>monoio</code>）。</p>
+<h2 id="結語">結語</h2>
+<p>從 <code>epoll</code> 到 <code>io_uring</code>，不只是替換幾個系統呼叫，而是底層 I/O 契約從「被動等待就緒」轉向「主動把記憶體交給 kernel 非同步執行」。當其他系統語言還得靠開發者手動追蹤指標生命週期、防範非同步取消帶來的記憶體毀損時，Rust 正好能用 <code>IoBuf</code> 所有權轉移與 thread-per-core 架構，把核心與硬體的效能邊界安全地收斂進型別系統裡。</p>
+
+      </div>
+
+      <hr>
+      <script src="https://utteranc.es/client.js"
+        repo="p47t/p47t.github.io"
+        issue-term="pathname"
+        theme="github-light"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+    </main>
+    <div class="col-md-3">
+      <aside class="toc">
+        
+
+
+
+
+
+
+<nav id="toc" data-toggle="toc" aria-label="Table of contents">
+  
+  <ul class="nav">
+  </ul>
+</nav>
+
+      </aside>
+    </div>
+  </div>
+    </div>
+
+    <div class="row">
+    <div class="col-md-12">
+      <footer id="footer" class="text-center" data-pagefind-ignore>
+        © Patrick Tsai 2003-2026.
+        Proudly powered by <a href="http://gohugo.io/">Hugo</a>.
+      </footer>
+    </div>
+  </div>
+
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.11.0/jquery.min.js" integrity="sha384-/Gm+ur33q/W+9ANGYwB2Q4V0ZWApToOzRuA8md/1p9xMMxpqnlguMvk8QuEFWA1B" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://netdna.bootstrapcdn.com/bootstrap/3.1.1/js/bootstrap.min.js" integrity="sha384-oFMgcGzKX7GaHtF4hx14KbxdsGjyfHK6m1comHjI1FH6g4m6qYre+4cnZbwaYbHD" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script>
+    $(document)
+      .on('show.bs.dropdown hide.bs.dropdown', '.dropdown', function (e) {
+        $(this).children('[data-toggle="dropdown"]').attr('aria-expanded', e.type === 'show');
+      })
+      .on('show.bs.collapse hide.bs.collapse', '#bs-example-navbar-collapse-1', function (e) {
+        $('[data-target="#bs-example-navbar-collapse-1"]').attr('aria-expanded', e.type === 'show');
+      });
+  </script>
+  <script src="/js/bootstrap-toc.min.js"></script>
+  <script>
+    (function () {
+      function initTocScrollspy() {
+        var toc = document.getElementById('toc');
+        if (!toc) return;
+        var links = Array.from(toc.querySelectorAll('a[href^="#"]'));
+        if (!links.length) return;
+
+        var targets = [];
+        links.forEach(function (link) {
+          var id = link.getAttribute('href').slice(1);
+          var target = id ? document.getElementById(id) : null;
+          if (target) {
+            if (!target.hasAttribute('tabindex')) {
+              target.setAttribute('tabindex', '-1');
+            }
+            targets.push({ id: id, el: target, link: link });
+          }
+        });
+
+        if (window.CSS && CSS.supports && CSS.supports('scroll-target-group: auto')) {
+          var syncAriaCurrent = function () {
+            var current = toc.querySelector('a:target-current');
+            links.forEach(function (link) {
+              link.setAttribute('aria-current', link === current ? 'true' : 'false');
+            });
+          };
+          syncAriaCurrent();
+          document.addEventListener('scrollend', syncAriaCurrent, { passive: true });
+        } else if ('IntersectionObserver' in window) {
+          var setActive = function (activeId) {
+            links.forEach(function (link) {
+              var isActive = link.getAttribute('href') === '#' + activeId;
+              link.classList.toggle('target-current', isActive);
+              link.setAttribute('aria-current', isActive ? 'true' : 'false');
+            });
+          };
+          var observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                setActive(entry.target.id);
+              }
+            });
+          }, { rootMargin: '-20% 0px -70% 0px', threshold: 0 });
+          targets.forEach(function (t) { observer.observe(t.el); });
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+          setTimeout(initTocScrollspy, 0);
+        });
+      } else {
+        setTimeout(initTocScrollspy, 0);
+      }
+    })();
+  </script>
+  <script>
+  (function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
+  (i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
+  m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
+  })(window,document,'script','//www.google-analytics.com/analytics.js','ga');
+
+  ga('create', 'UA-73968064-1', 'auto');
+  ga('send', 'pageview');
+
+</script>
+
+
+  <script src="/js/prism.js"></script>
+  
+
+  
+
+</body>
+</html>
