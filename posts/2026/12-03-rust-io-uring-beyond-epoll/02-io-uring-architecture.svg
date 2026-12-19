@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600">
+
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ea580c" />
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488" />
+    </marker>
+    <style>
+      @keyframes worker-pulse {
+        0%, 50%, 75%, 100% { stroke: #1e293b; stroke-width: 2; }
+        60% { stroke: #0d9488; stroke-width: 2.8; }
+      }
+      @keyframes dma-pulse {
+        0%, 56%, 78%, 100% { fill: #fef3c7; }
+        66% { fill: #fde68a; }
+      }
+      @keyframes nic-pulse {
+        0%, 56%, 78%, 100% { fill: #ffffff; }
+        66% { fill: #e2e8f0; }
+      }
+      @keyframes sqpoll-dot {
+        0%, 100% { opacity: 0.35; }
+        50% { opacity: 1; }
+      }
+      .worker-box { animation: worker-pulse 2.0s ease-in-out infinite; }
+      .dma-box { animation: dma-pulse 2.0s ease-in-out infinite; }
+      .nic-box { animation: nic-pulse 2.0s ease-in-out infinite; }
+      .sqpoll-indicator { animation: sqpoll-dot 1.6s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .worker-box, .dma-box, .nic-box, .sqpoll-indicator { animation: none !important; }
+        .anim-packets { display: none !important; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1120" height="600" fill="#ffffff" rx="12" />
+  <rect x="0" y="0" width="1120" height="300" fill="#f8fafc" />
+  <rect x="0" y="300" width="1120" height="300" fill="#f1f5f9" />
+  <line x1="20" y1="300" x2="1100" y2="300" stroke="#64748b" stroke-width="2" stroke-dasharray="8,6" />
+  <text x="36" y="42" text-anchor="start" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Linux io_uring Architecture</text>
+  <text x="36" y="286" text-anchor="start" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#475569">USER SPACE</text>
+  <text x="36" y="324" text-anchor="start" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#475569">KERNEL SPACE</text>
+
+  <!-- User Application -->
+  <rect x="390" y="44" width="340" height="68" rx="10" fill="#ffffff" stroke="#0f172a" stroke-width="2" />
+  <text x="560" y="74" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">User Application</text>
+  <text x="560" y="96" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#475569">Lock-free SPSC Producer (SQ) / Consumer (CQ)</text>
+
+  <!-- Shared Memory Capsule -->
+  <rect x="170" y="176" width="780" height="248" rx="124" fill="#ffffff" stroke="#94a3b8" stroke-width="2" />
+  <text x="560" y="264" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f766e">SHARED MEMORY</text>
+  <text x="560" y="284" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#475569">(mmap)</text>
+  <text x="560" y="304" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11" font-weight="500" fill="#64748b">Pointers advance clockwise</text>
+
+  <!-- Pointer Legend -->
+  <g font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">
+    <!-- SQ Legend -->
+    <circle cx="468" cy="336" r="7" fill="#0d9488" />
+    <text x="468" y="339.5" text-anchor="middle" font-size="9" fill="#ffffff">T</text>
+    <text x="480" y="340" text-anchor="start" fill="#0f766e">SQ Tail (User)</text>
+    <circle cx="468" cy="358" r="7" fill="#334155" />
+    <text x="468" y="361.5" text-anchor="middle" font-size="9" fill="#ffffff">H</text>
+    <text x="480" y="362" text-anchor="start" fill="#334155">SQ Head (Kernel)</text>
+    <!-- CQ Legend -->
+    <circle cx="468" cy="382" r="7" fill="#ea580c" />
+    <text x="468" y="385.5" text-anchor="middle" font-size="9" fill="#ffffff">T</text>
+    <text x="480" y="386" text-anchor="start" fill="#b45309">CQ Tail (Kernel)</text>
+    <circle cx="468" cy="404" r="7" fill="#0d9488" />
+    <text x="468" y="407.5" text-anchor="middle" font-size="9" fill="#ffffff">H</text>
+    <text x="480" y="408" text-anchor="start" fill="#0f766e">CQ Head (User)</text>
+  </g>
+
+  <!-- Submission Queue (SQ) Ring -->
+  <path d="M 310.0 208.0 A 92 92 0 0 1 356.0 220.3 L 337.0 253.2 A 54 54 0 0 0 310.0 246.0 Z" fill="#0d9488" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#0d9488;#0d9488;#f8fafc;#f8fafc;#0d9488;#0d9488" keyTimes="0.00000;0.20083;0.20667;0.85083;0.85667;1.00000" />
+  </path>
+  <text x="328.9" y="233.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.20083;0.20667;0.85083;0.85667;1.00000" /></text>
+  <path d="M 356.0 220.3 A 92 92 0 0 1 389.7 254.0 L 356.8 273.0 A 54 54 0 0 0 337.0 253.2 Z" fill="#0d9488" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#0d9488;#0d9488;#f8fafc;#f8fafc;#0d9488;#0d9488" keyTimes="0.00000;0.28417;0.29000;0.93417;0.94000;1.00000" />
+  </path>
+  <text x="361.6" y="251.9" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.28417;0.29000;0.93417;0.94000;1.00000" /></text>
+  <path d="M 389.7 254.0 A 92 92 0 0 1 402.0 300.0 L 364.0 300.0 A 54 54 0 0 0 356.8 273.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.01750;0.02333;0.36750;0.37333;1.00000" />
+  </path>
+  <text x="380.5" y="284.6" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.01750;0.02333;0.36750;0.37333;1.00000" /></text>
+  <path d="M 402.0 300.0 A 92 92 0 0 1 389.7 346.0 L 356.8 327.0 A 54 54 0 0 0 364.0 300.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.10083;0.10667;0.45083;0.45667;1.00000" />
+  </path>
+  <text x="380.5" y="322.4" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.10083;0.10667;0.45083;0.45667;1.00000" /></text>
+  <path d="M 389.7 346.0 A 92 92 0 0 1 356.0 379.7 L 337.0 346.8 A 54 54 0 0 0 356.8 327.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.18417;0.19000;0.53417;0.54000;1.00000" />
+  </path>
+  <text x="361.6" y="355.1" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.18417;0.19000;0.53417;0.54000;1.00000" /></text>
+  <path d="M 356.0 379.7 A 92 92 0 0 1 310.0 392.0 L 310.0 354.0 A 54 54 0 0 0 337.0 346.8 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.26750;0.27333;0.61750;0.62333;1.00000" />
+  </path>
+  <text x="328.9" y="374.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.26750;0.27333;0.61750;0.62333;1.00000" /></text>
+  <path d="M 310.0 392.0 A 92 92 0 0 1 264.0 379.7 L 283.0 346.8 A 54 54 0 0 0 310.0 354.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.35083;0.35667;0.70083;0.70667;1.00000" />
+  </path>
+  <text x="291.1" y="374.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.35083;0.35667;0.70083;0.70667;1.00000" /></text>
+  <path d="M 264.0 379.7 A 92 92 0 0 1 230.3 346.0 L 263.2 327.0 A 54 54 0 0 0 283.0 346.8 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.43417;0.44000;0.78417;0.79000;1.00000" />
+  </path>
+  <text x="258.4" y="355.1" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.43417;0.44000;0.78417;0.79000;1.00000" /></text>
+  <path d="M 230.3 346.0 A 92 92 0 0 1 218.0 300.0 L 256.0 300.0 A 54 54 0 0 0 263.2 327.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.51750;0.52333;0.86750;0.87333;1.00000" />
+  </path>
+  <text x="239.5" y="322.4" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.51750;0.52333;0.86750;0.87333;1.00000" /></text>
+  <path d="M 218.0 300.0 A 92 92 0 0 1 230.3 254.0 L 263.2 273.0 A 54 54 0 0 0 256.0 300.0 Z" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#0d9488;#0d9488;#f8fafc;#f8fafc" keyTimes="0.00000;0.60083;0.60667;0.95083;0.95667;1.00000" />
+  </path>
+  <text x="239.5" y="284.6" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.60083;0.60667;0.95083;0.95667;1.00000" /></text>
+  <path d="M 230.3 254.0 A 92 92 0 0 1 264.0 220.3 L 283.0 253.2 A 54 54 0 0 0 263.2 273.0 Z" fill="#0d9488" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#0d9488;#0d9488;#f8fafc;#f8fafc;#0d9488;#0d9488" keyTimes="0.00000;0.03417;0.04000;0.68417;0.69000;1.00000" />
+  </path>
+  <text x="258.4" y="251.9" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.03417;0.04000;0.68417;0.69000;1.00000" /></text>
+  <path d="M 264.0 220.3 A 92 92 0 0 1 310.0 208.0 L 310.0 246.0 A 54 54 0 0 0 283.0 253.2 Z" fill="#0d9488" stroke="#0f766e" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#0d9488;#0d9488;#f8fafc;#f8fafc;#0d9488;#0d9488" keyTimes="0.00000;0.11750;0.12333;0.76750;0.77333;1.00000" />
+  </path>
+  <text x="291.1" y="233.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">SQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.11750;0.12333;0.76750;0.77333;1.00000" /></text>
+  <text x="310" y="295" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">Submission</text>
+  <text x="310" y="313" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">Queue (SQ)</text>
+
+  <!-- Completion Queue (CQ) Ring -->
+  <path d="M 810.0 208.0 A 92 92 0 0 1 856.0 220.3 L 837.0 253.2 A 54 54 0 0 0 810.0 246.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.39500;0.40083;0.74083;0.74667;1.00000" />
+  </path>
+  <text x="828.9" y="233.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.39500;0.40083;0.74083;0.74667;1.00000" /></text>
+  <path d="M 856.0 220.3 A 92 92 0 0 1 889.7 254.0 L 856.8 273.0 A 54 54 0 0 0 837.0 253.2 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.47833;0.48417;0.82417;0.83000;1.00000" />
+  </path>
+  <text x="861.6" y="251.9" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.47833;0.48417;0.82417;0.83000;1.00000" /></text>
+  <path d="M 889.7 254.0 A 92 92 0 0 1 902.0 300.0 L 864.0 300.0 A 54 54 0 0 0 856.8 273.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.56167;0.56750;0.90750;0.91333;1.00000" />
+  </path>
+  <text x="880.5" y="284.6" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.56167;0.56750;0.90750;0.91333;1.00000" /></text>
+  <path d="M 902.0 300.0 A 92 92 0 0 1 889.7 346.0 L 856.8 327.0 A 54 54 0 0 0 864.0 300.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.64500;0.65083;0.99083;0.99667;1.00000" />
+  </path>
+  <text x="880.5" y="322.4" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.64500;0.65083;0.99083;0.99667;1.00000" /></text>
+  <path d="M 889.7 346.0 A 92 92 0 0 1 856.0 379.7 L 837.0 346.8 A 54 54 0 0 0 856.8 327.0 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f59e0b;#f59e0b;#f8fafc;#f8fafc;#f59e0b;#f59e0b" keyTimes="0.00000;0.07417;0.08000;0.72833;0.73417;1.00000" />
+  </path>
+  <text x="861.6" y="355.1" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.07417;0.08000;0.72833;0.73417;1.00000" /></text>
+  <path d="M 856.0 379.7 A 92 92 0 0 1 810.0 392.0 L 810.0 354.0 A 54 54 0 0 0 837.0 346.8 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f59e0b;#f59e0b;#f8fafc;#f8fafc;#f59e0b;#f59e0b" keyTimes="0.00000;0.15750;0.16333;0.81167;0.81750;1.00000" />
+  </path>
+  <text x="828.9" y="374.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.15750;0.16333;0.81167;0.81750;1.00000" /></text>
+  <path d="M 810.0 392.0 A 92 92 0 0 1 764.0 379.7 L 783.0 346.8 A 54 54 0 0 0 810.0 354.0 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f59e0b;#f59e0b;#f8fafc;#f8fafc;#f59e0b;#f59e0b" keyTimes="0.00000;0.24083;0.24667;0.89500;0.90083;1.00000" />
+  </path>
+  <text x="791.1" y="374.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.24083;0.24667;0.89500;0.90083;1.00000" /></text>
+  <path d="M 764.0 379.7 A 92 92 0 0 1 730.3 346.0 L 763.2 327.0 A 54 54 0 0 0 783.0 346.8 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f59e0b;#f59e0b;#f8fafc;#f8fafc;#f59e0b;#f59e0b" keyTimes="0.00000;0.32417;0.33000;0.97833;0.98417;1.00000" />
+  </path>
+  <text x="758.4" y="355.1" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="1">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="1;1;0;0;1;1" keyTimes="0.00000;0.32417;0.33000;0.97833;0.98417;1.00000" /></text>
+  <path d="M 730.3 346.0 A 92 92 0 0 1 718.0 300.0 L 756.0 300.0 A 54 54 0 0 0 763.2 327.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.06167;0.06750;0.40750;0.41333;1.00000" />
+  </path>
+  <text x="739.5" y="322.4" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.06167;0.06750;0.40750;0.41333;1.00000" /></text>
+  <path d="M 718.0 300.0 A 92 92 0 0 1 730.3 254.0 L 763.2 273.0 A 54 54 0 0 0 756.0 300.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.14500;0.15083;0.49083;0.49667;1.00000" />
+  </path>
+  <text x="739.5" y="284.6" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.14500;0.15083;0.49083;0.49667;1.00000" /></text>
+  <path d="M 730.3 254.0 A 92 92 0 0 1 764.0 220.3 L 783.0 253.2 A 54 54 0 0 0 763.2 273.0 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.22833;0.23417;0.57417;0.58000;1.00000" />
+  </path>
+  <text x="758.4" y="251.9" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.22833;0.23417;0.57417;0.58000;1.00000" /></text>
+  <path d="M 764.0 220.3 A 92 92 0 0 1 810.0 208.0 L 810.0 246.0 A 54 54 0 0 0 783.0 253.2 Z" fill="#f8fafc" stroke="#b45309" stroke-width="1.5">
+    <animate attributeName="fill" dur="24.0s" repeatCount="indefinite" values="#f8fafc;#f8fafc;#f59e0b;#f59e0b;#f8fafc;#f8fafc" keyTimes="0.00000;0.31167;0.31750;0.65750;0.66333;1.00000" />
+  </path>
+  <text x="791.1" y="233.0" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff" opacity="0">CQE<animate attributeName="opacity" dur="24.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0.00000;0.31167;0.31750;0.65750;0.66333;1.00000" /></text>
+  <text x="810" y="295" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">Completion</text>
+  <text x="810" y="313" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">Queue (CQ)</text>
+
+  <!-- Orbiting Head & Tail Pointers -->
+  <g transform="rotate(60 310 300)">
+    <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="60 310 300;60 310 300;90 310 300;90 310 300;120 310 300;120 310 300;150 310 300;150 310 300;180 310 300;180 310 300;210 310 300;210 310 300;240 310 300;240 310 300;270 310 300;270 310 300;300 310 300;300 310 300;330 310 300;330 310 300;360 310 300;360 310 300;390 310 300;390 310 300;420 310 300;420 310 300" keyTimes="0.00000;0.01750;0.02500;0.10083;0.10833;0.18417;0.19167;0.26750;0.27500;0.35083;0.35833;0.43417;0.44167;0.51750;0.52500;0.60083;0.60833;0.68417;0.69167;0.76750;0.77500;0.85083;0.85833;0.93417;0.94167;1.00000" calcMode="linear" />
+    <polygon points="310,206 305,199 315,199" fill="#0d9488" />
+    <circle cx="310" cy="191" r="8.5" fill="#0d9488" stroke="#ffffff" stroke-width="1.5" />
+    <g transform="rotate(-60 310 191)">
+      <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="-60 310 191;-60 310 191;-90 310 191;-90 310 191;-120 310 191;-120 310 191;-150 310 191;-150 310 191;-180 310 191;-180 310 191;-210 310 191;-210 310 191;-240 310 191;-240 310 191;-270 310 191;-270 310 191;-300 310 191;-300 310 191;-330 310 191;-330 310 191;-360 310 191;-360 310 191;-390 310 191;-390 310 191;-420 310 191;-420 310 191" keyTimes="0.00000;0.01750;0.02500;0.10083;0.10833;0.18417;0.19167;0.26750;0.27500;0.35083;0.35833;0.43417;0.44167;0.51750;0.52500;0.60083;0.60833;0.68417;0.69167;0.76750;0.77500;0.85083;0.85833;0.93417;0.94167;1.00000" calcMode="linear" />
+      <text x="310" y="194.5" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#ffffff">T</text>
+    </g>
+  </g>
+  <g transform="rotate(300 310 300)">
+    <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="300 310 300;300 310 300;330 310 300;330 310 300;360 310 300;360 310 300;390 310 300;390 310 300;420 310 300;420 310 300;450 310 300;450 310 300;480 310 300;480 310 300;510 310 300;510 310 300;540 310 300;540 310 300;570 310 300;570 310 300;600 310 300;600 310 300;630 310 300;630 310 300;660 310 300;660 310 300" keyTimes="0.00000;0.03417;0.04167;0.11750;0.12500;0.20083;0.20833;0.28417;0.29167;0.36750;0.37500;0.45083;0.45833;0.53417;0.54167;0.61750;0.62500;0.70083;0.70833;0.78417;0.79167;0.86750;0.87500;0.95083;0.95833;1.00000" calcMode="linear" />
+    <polygon points="310,206 305,199 315,199" fill="#334155" />
+    <circle cx="310" cy="191" r="8.5" fill="#334155" stroke="#ffffff" stroke-width="1.5" />
+    <g transform="rotate(-300 310 191)">
+      <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="-300 310 191;-300 310 191;-330 310 191;-330 310 191;-360 310 191;-360 310 191;-390 310 191;-390 310 191;-420 310 191;-420 310 191;-450 310 191;-450 310 191;-480 310 191;-480 310 191;-510 310 191;-510 310 191;-540 310 191;-540 310 191;-570 310 191;-570 310 191;-600 310 191;-600 310 191;-630 310 191;-630 310 191;-660 310 191;-660 310 191" keyTimes="0.00000;0.03417;0.04167;0.11750;0.12500;0.20083;0.20833;0.28417;0.29167;0.36750;0.37500;0.45083;0.45833;0.53417;0.54167;0.61750;0.62500;0.70083;0.70833;0.78417;0.79167;0.86750;0.87500;0.95083;0.95833;1.00000" calcMode="linear" />
+      <text x="310" y="194.5" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#ffffff">H</text>
+    </g>
+  </g>
+  <g transform="rotate(240 810 300)">
+    <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="240 810 300;240 810 300;270 810 300;270 810 300;300 810 300;300 810 300;330 810 300;330 810 300;360 810 300;360 810 300;390 810 300;390 810 300;420 810 300;420 810 300;450 810 300;450 810 300;480 810 300;480 810 300;510 810 300;510 810 300;540 810 300;540 810 300;570 810 300;570 810 300;600 810 300;600 810 300" keyTimes="0.00000;0.06167;0.06917;0.14500;0.15250;0.22833;0.23583;0.31167;0.31917;0.39500;0.40250;0.47833;0.48583;0.56167;0.56917;0.64500;0.65250;0.72833;0.73583;0.81167;0.81917;0.89500;0.90250;0.97833;0.98583;1.00000" calcMode="linear" />
+    <polygon points="810,206 805,199 815,199" fill="#ea580c" />
+    <circle cx="810" cy="191" r="8.5" fill="#ea580c" stroke="#ffffff" stroke-width="1.5" />
+    <g transform="rotate(-240 810 191)">
+      <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="-240 810 191;-240 810 191;-270 810 191;-270 810 191;-300 810 191;-300 810 191;-330 810 191;-330 810 191;-360 810 191;-360 810 191;-390 810 191;-390 810 191;-420 810 191;-420 810 191;-450 810 191;-450 810 191;-480 810 191;-480 810 191;-510 810 191;-510 810 191;-540 810 191;-540 810 191;-570 810 191;-570 810 191;-600 810 191;-600 810 191" keyTimes="0.00000;0.06167;0.06917;0.14500;0.15250;0.22833;0.23583;0.31167;0.31917;0.39500;0.40250;0.47833;0.48583;0.56167;0.56917;0.64500;0.65250;0.72833;0.73583;0.81167;0.81917;0.89500;0.90250;0.97833;0.98583;1.00000" calcMode="linear" />
+      <text x="810" y="194.5" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#ffffff">T</text>
+    </g>
+  </g>
+  <g transform="rotate(120 810 300)">
+    <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="120 810 300;120 810 300;150 810 300;150 810 300;180 810 300;180 810 300;210 810 300;210 810 300;240 810 300;240 810 300;270 810 300;270 810 300;300 810 300;300 810 300;330 810 300;330 810 300;360 810 300;360 810 300;390 810 300;390 810 300;420 810 300;420 810 300;450 810 300;450 810 300;480 810 300;480 810 300" keyTimes="0.00000;0.07417;0.08167;0.15750;0.16500;0.24083;0.24833;0.32417;0.33167;0.40750;0.41500;0.49083;0.49833;0.57417;0.58167;0.65750;0.66500;0.74083;0.74833;0.82417;0.83167;0.90750;0.91500;0.99083;0.99833;1.00000" calcMode="linear" />
+    <polygon points="810,206 805,199 815,199" fill="#0d9488" />
+    <circle cx="810" cy="191" r="8.5" fill="#0d9488" stroke="#ffffff" stroke-width="1.5" />
+    <g transform="rotate(-120 810 191)">
+      <animateTransform attributeName="transform" type="rotate" dur="24.0s" repeatCount="indefinite" values="-120 810 191;-120 810 191;-150 810 191;-150 810 191;-180 810 191;-180 810 191;-210 810 191;-210 810 191;-240 810 191;-240 810 191;-270 810 191;-270 810 191;-300 810 191;-300 810 191;-330 810 191;-330 810 191;-360 810 191;-360 810 191;-390 810 191;-390 810 191;-420 810 191;-420 810 191;-450 810 191;-450 810 191;-480 810 191;-480 810 191" keyTimes="0.00000;0.07417;0.08167;0.15750;0.16500;0.24083;0.24833;0.32417;0.33167;0.40750;0.41500;0.49083;0.49833;0.57417;0.58167;0.65750;0.66500;0.74083;0.74833;0.82417;0.83167;0.90750;0.91500;0.99083;0.99833;1.00000" calcMode="linear" />
+      <text x="810" y="194.5" text-anchor="middle" font-family="DejaVu Sans Mono, ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#ffffff">H</text>
+    </g>
+  </g>
+
+  <!-- Main Pipeline Arrows -->
+  <path d="M 390 78 L 310 78 L 310 172" fill="none" stroke="#0d9488" stroke-width="2.4" marker-end="url(#arrow-teal)" />
+  <rect x="242" y="108" width="136" height="38" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.4" />
+  <text x="310" y="124" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Push SQE</text>
+  <text x="310" y="140" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#115e59">Advance Tail (T)</text>
+
+  <path d="M 810 176 L 810 78 L 736 78" fill="none" stroke="#0d9488" stroke-width="2.4" marker-end="url(#arrow-teal)" />
+  <rect x="742" y="108" width="136" height="38" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.4" />
+  <text x="810" y="124" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Read CQE</text>
+  <text x="810" y="140" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#115e59">Advance Head (H)</text>
+
+  <!-- Kernel Components -->
+  <rect class="worker-box" x="395" y="454" width="330" height="62" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="2" />
+  <circle class="sqpoll-indicator" cx="416" cy="476" r="4.5" fill="#10b981" />
+  <text x="560" y="481" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f172a">Kernel Worker / SQPOLL</text>
+  <text x="560" y="502" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#475569">Polls SQ without syscalls when active</text>
+
+  <rect class="dma-box" x="90" y="520" width="265" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="2" />
+  <text x="222" y="545" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#92400e">DMA to Registered Buffers</text>
+  <text x="222" y="565" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#b45309">Pre-pinned pages (Zero-Copy)</text>
+
+  <rect class="nic-box" x="765" y="520" width="265" height="58" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.8" />
+  <text x="897" y="545" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0f172a">Storage / Network Stack</text>
+  <text x="897" y="565" text-anchor="middle" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#475569">NVMe Block Layer  |  NIC Drivers</text>
+
+  <path d="M 310 424 L 310 485 L 389 485" fill="none" stroke="#334155" stroke-width="2.2" marker-end="url(#arrow-dark)" />
+  <text x="298" y="458" text-anchor="end" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#334155">Pull SQE (Advance H)</text>
+  <path d="M 725 485 L 810 485 L 810 428" fill="none" stroke="#ea580c" stroke-width="2.2" marker-end="url(#arrow-orange)" />
+  <text x="822" y="458" text-anchor="start" font-family="DejaVu Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#b45309">Push CQE (Advance T)</text>
+  <path d="M 480 516 L 480 549 L 360 549" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-orange)" />
+  <path d="M 640 516 L 640 549 L 759 549" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow-dark)" />
+
+  <!-- Animated Pipeline Packets (2.0s per request, phase-locked with 24.0s ring steps) -->
+  <g class="anim-packets">
+    <!-- 1. Push SQE (0.00s - 0.42s = 0% - 21%) -->
+    <circle r="5" fill="#0d9488" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 390 78 L 310 78 L 310 172" keyPoints="0;1;1" keyTimes="0;0.21;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.03;0.18;0.21;1" />
+    </circle>
+
+    <!-- 2. Pull SQE (0.82s - 1.14s = 41% - 57%) -->
+    <circle r="5" fill="#334155" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 310 424 L 310 485 L 387 485" keyPoints="0;0;1;1" keyTimes="0;0.41;0.57;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.41;0.44;0.54;0.57;1" />
+    </circle>
+
+    <!-- 3a. Kernel -> DMA Buffers (1.14s - 1.36s = 57% - 68%) -->
+    <circle r="4.5" fill="#d97706" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 480 516 L 480 549 L 362 549" keyPoints="0;0;1;1" keyTimes="0;0.57;0.68;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.57;0.60;0.65;0.68;1" />
+    </circle>
+
+    <!-- 3b. Kernel -> Storage / Network Stack (1.14s - 1.36s = 57% - 68%) -->
+    <circle r="4.5" fill="#475569" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 640 516 L 640 549 L 757 549" keyPoints="0;0;1;1" keyTimes="0;0.57;0.68;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.57;0.60;0.65;0.68;1" />
+    </circle>
+
+    <!-- 4. Push CQE (1.24s - 1.48s = 62% - 74%) -->
+    <circle r="5" fill="#ea580c" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 725 485 L 810 485 L 810 428" keyPoints="0;0;1;1" keyTimes="0;0.62;0.74;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.62;0.65;0.71;0.74;1" />
+    </circle>
+
+    <!-- 5. Read CQE (1.78s - 2.00s = 89% - 100%) -->
+    <circle r="5" fill="#0d9488" stroke="#ffffff" stroke-width="1.5" opacity="0">
+      <animateMotion dur="2.0s" repeatCount="indefinite" path="M 810 176 L 810 78 L 738 78" keyPoints="0;0;1" keyTimes="0;0.89;1" calcMode="linear" />
+      <animate attributeName="opacity" dur="2.0s" repeatCount="indefinite" values="0;0;1;1;0" keyTimes="0;0.89;0.91;0.97;1" />
+    </circle>
+  </g>
+</svg>
