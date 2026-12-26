@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph Lua["Develop.lrmodule（單一呼叫端，透過 Lua 繫結呼叫 CameraRaw.dll）"]
+        M["maybeBlackoutCanWaitBackgroundThreads ('Black out background tasks: ')<br/>在 Develop 拖動滑桿或調整參數時開啟背景遮蔽<br/>疑似中途切至 Library 或外掛（Tourbox.lrplugin）調參交錯 ➔ 未觸發關閉"]
+    end
+
+    subgraph CR["CameraRaw.dll 優先權閘門（全域狀態與檢查迴圈，@ CR_BASE+0x99b2f30）"]
+        W["gTrackingWaiter (@ CR_BASE+0x98bcc70) = 0x16c508e20<br/>.text 唯一直接建構點 (+0x100836e)：dng_priority_waiter(2, 'tracking-priority')<br/>活體記憶體實測 gCount[0..4] = (0, 0, 1, 0, 0) ➔ 最高活躍門檻維持在 2"]
+        C["優先權檢查迴圈（CameraRaw.dll+0xe7310，由各匯出執行緒執行）<br/>比對 sniffer->fPriority (1) < highest_active_priority (2) 條件成立<br/>反覆呼叫 dng_condition::Wait(&gPriorityCondition, &gPriorityMutex, INFINITE)"]
+        W -->|"highest_active_priority = 2"| C
+    end
+
+    subgraph Blocked["6 條被迫沉睡的匯出執行緒（全部 sniffer->fPriority = 1）"]
+        direction LR
+        T1["5 條 CameraRaw 算圖 worker<br/>AgExport_load ➔ dng_stream::Get<br/>各自等待獨立無名 Semaphore（WCT 無法偵測喚醒者）"]
+        T2["1 條 Lua / C2PA 匯出任務<br/>lua_resume ➔ c2pa ➔ dng_stream::Put<br/>同樣等待獨立無名 Semaphore（TID 58040）"]
+    end
+
+    Fix["解除路徑：切回 Develop (D) 輕拉任一滑桿再放開<br/>stopTracking ➔ turnMouseTrackingOnOff(false) ➔ 銷毀 gTrackingWaiter<br/>gCount[2] 歸零並廣播 gPriorityCondition ➔ 匯出工作立刻恢復推進"]
+
+    M -->|"turnMouseTrackingOnOff(true)"| W
+    C -->|"WaitForSingleObjectEx(hSem, INFINITE)"| Blocked
+    Blocked -.-> Fix

@@ -1,0 +1,9 @@
+flowchart TD
+    S1["行程體檢與第一輪排除（PowerShell / Win32 API）<br/>主視窗 Responding = True、2 秒 CPU 增量 0.000s、無 GPU TDR 或網路阻塞<br/>排除 UI 凍結與忙等，確認匯出管線處於被動等待（passive wait）"]
+    S2["日誌誤導線索與關鍵時間線（lrc_console.log）<br/>濾除每 15 秒不斷洗版的記憶體 Critical 警報（無法解釋 0% CPU 靜止）<br/>抓出 3 次 Export:Start（0 次 Complete）與中途從 Develop 切換至 Library"]
+    S3["Windows Wait Chain Traversal（WCT）掃描當時 203 條執行緒<br/>Non-trivial wait chains: 0 ➔ 排除 OS 追蹤的 Mutex / CriticalSection / COM 死鎖<br/>縮小範圍至 user-space 自製同步原語或無名 Event / Semaphore 等待"]
+    S4["輕量 Minidump（1.7 MB）與混合 Stack Walking<br/>快照時為 204 條執行緒（期間增 1 條），離線 stack + 活體唯讀 .pdata 歸納 58 組堆疊<br/>鎖定 6 條匯出執行緒各自等待獨立無名 Semaphore（INFINITE）"]
+    S5["反組譯 CameraRaw.dll 與活體記憶體驗證<br/>實測 gCount[0..4] = (0, 0, 1, 0, 0)，6 條匯出執行緒皆為 fPriority = 1<br/>在 .text 直接呼叫中鎖定唯一建構點：turnMouseTrackingOnOff / gTrackingWaiter"]
+    S6["溯源 Develop.lrmodule 與不重開軟體的快速解法<br/>疑似 Develop 模組切換或外掛（Tourbox.lrplugin）調參交錯留下孤兒狀態<br/>按 D 切回 Develop ➔ 輕拉任一滑桿再放開（Ctrl+Z 還原）<br/>觸發 turnMouseTrackingOnOff(false) ➔ 廣播解除門檻，匯出工作立即恢復"]
+
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6

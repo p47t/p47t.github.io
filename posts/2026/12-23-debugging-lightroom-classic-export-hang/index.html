@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-tw" prefix="og: http://ogp.me/ns#">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>追蹤 Lightroom Classic 匯出卡死的除錯實錄 - 從記憶體壓力誤導到 CameraRaw.dll 逆向，找出讓六條執行緒無限等待的優先權門檻</title>
+
+  <meta property="og:site_name" content="Simply Patrick"/>
+  <meta property="og:url" content="https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/"/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:image" content="https://lh3.googleusercontent.com/-GqbL2_hPq9Y/UC9brHyHa1I/AAAAAAAAEoY/rGGtCNWe3Vw/s800/patrick.jpg"/>
+
+  <link rel="preload" href="/fonts/Arvo-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/fonts/Julee-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/fonts/JustMeAgainDownHere-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link href="https://netdna.bootstrapcdn.com/bootstrap/3.1.1/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-7tY7Dc2Q8WQTKGz2Fa0vC4dWQo07N4mJjKvHfIGnxuC4vPqFGFQppd9b3NWpf18/" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link href="/css/bootstrap-toc.css" rel="stylesheet">
+<link href="https://netdna.bootstrapcdn.com/font-awesome/4.0.3/css/font-awesome.css" rel="stylesheet" integrity="sha384-+2PnMSZobRWHUFuaarq2tDCtf7FFSZpeMRVRe7C0l8bRZMBTjUinKl1AuYRON/A2" crossorigin="anonymous" referrerpolicy="no-referrer">
+
+<link href="/css/prism.css" rel="stylesheet" />
+<link href="/css/blog.css?v=a843a2abbaf2a67988879b8c47bc6ca4" rel="stylesheet">
+
+
+
+<link href="/images/favicon.ico" rel="shortcut icon" type="image/x-icon" />
+
+  <meta property="og:site_name" content="Simply Patrick"/>
+  <meta property="og:url" content="https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/"/>
+  <meta property="og:title" content="追蹤 Lightroom Classic 匯出卡死的除錯實錄 - 從記憶體壓力誤導到 CameraRaw.dll 逆向，找出讓六條執行緒無限等待的優先權門檻"/>
+  <meta property="og:type" content="article"/>
+  <meta property="og:article:published_time" content="2026-12-23 00:00:00 -0800 -0800"/>
+  
+  <meta property="og:article:tag" content="windows"/>
+  
+  <meta property="og:article:tag" content="debugging"/>
+  
+  <meta property="og:article:tag" content="reverse-engineering"/>
+  
+  <meta property="og:article:tag" content="lightroom"/>
+  
+  <meta property="og:article:tag" content="ai-assisted"/>
+  
+  <meta property="og:article:author" content="Patrick Tsai"/>
+</head>
+<body>
+    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div class="container" id="main">
+    <div class="row">
+      <header class="site-banner" data-pagefind-ignore>
+  <div class="row">
+    <div class="col-md-9">
+      <div class="banner-title">
+        <a href="/">Simply Patrick</a>
+        <small class="banner-subtitle">Hopes can always go up, tears can only come down.</small>
+      </div>
+    </div>
+    <div class="col-md-3 text-right">
+      <ul class="social-links list-inline">
+        <li><a href="https://www.threads.net/@p47rick.tsai" aria-label="Threads" target="_blank" rel="noopener"><i class="fa fa-at" aria-hidden="true"></i></a></li>
+        <li><a href="https://twitter.com/PatrickSimply" aria-label="Twitter"><i class="fa fa-twitter" aria-hidden="true"></i></a></li>
+        <li><a href="https://www.facebook.com/yinghau76" aria-label="Facebook"><i class="fa fa-facebook" aria-hidden="true"></i></a></li>
+        <li><a href="https://www.linkedin.com/in/yinghau76" aria-label="LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i></a></li>
+        <li><a href="https://github.com/p47t" aria-label="GitHub"><i class="fa fa-github-alt" aria-hidden="true"></i></a></li>
+      </ul>
+    </div>
+  </div>
+</header>
+
+      <nav class="navbar navbar-default" aria-label="Primary" data-pagefind-ignore>
+  <div class="container-fluid">
+    
+    <div class="navbar-header">
+      <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1" aria-expanded="false" aria-controls="bs-example-navbar-collapse-1">
+        <span class="sr-only">Toggle navigation</span>
+        <span class="icon-bar" aria-hidden="true"></span>
+        <span class="icon-bar" aria-hidden="true"></span>
+        <span class="icon-bar" aria-hidden="true"></span>
+      </button>
+      <a class="navbar-brand" href="/posts/">posts</a>
+      <a class="navbar-brand" href="/tils/">TILs</a>
+    </div>
+
+    
+    <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
+      <ul class="nav navbar-nav">
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-categories-menu">categories <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-categories-menu" class="dropdown-menu">
+          
+            <li><a href="/categories/android">android <span class="badge">2</span></a></li>
+          
+            <li><a href="/categories/business">business <span class="badge">26</span></a></li>
+          
+            <li><a href="/categories/career">career <span class="badge">20</span></a></li>
+          
+            <li><a href="/categories/development">development <span class="badge">58</span></a></li>
+          
+            <li><a href="/categories/programming">programming <span class="badge">267</span></a></li>
+          
+            <li><a href="/categories/web">web <span class="badge">11</span></a></li>
+          
+          </ul>
+        </li>
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-tags-menu">tags <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-tags-menu" class="dropdown-menu">
+          
+            
+            <li><a href="/tags/ai">ai <span class="badge">36</span></a></li>
+            
+          
+            
+            <li><a href="/tags/ai-assisted">ai-assisted <span class="badge">28</span></a></li>
+            
+          
+            
+            <li><a href="/tags/android">android <span class="badge">24</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/architecture">architecture <span class="badge">4</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/book">book <span class="badge">30</span></a></li>
+            
+          
+            
+            <li><a href="/tags/c">c <span class="badge">3</span></a></li>
+            
+          
+            
+            <li><a href="/tags/c&#43;&#43;">c&#43;&#43; <span class="badge">27</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/cli">cli <span class="badge">3</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/computer-vision">computer-vision <span class="badge">8</span></a></li>
+            
+          
+            
+            <li><a href="/tags/concurrency">concurrency <span class="badge">3</span></a></li>
+            
+          
+            
+            <li><a href="/tags/database">database <span class="badge">4</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/dotnet">dotnet <span class="badge">62</span></a></li>
+            
+          
+            
+            <li><a href="/tags/embedded">embedded <span class="badge">10</span></a></li>
+            
+          
+            
+            <li><a href="/tags/emulator">emulator <span class="badge">7</span></a></li>
+            
+          
+            
+            <li><a href="/tags/game-dev">game-dev <span class="badge">11</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/git">git <span class="badge">16</span></a></li>
+            
+          
+            
+            <li><a href="/tags/go">go <span class="badge">6</span></a></li>
+            
+          
+            
+            <li><a href="/tags/google">google <span class="badge">39</span></a></li>
+            
+          
+            
+            <li><a href="/tags/gui">gui <span class="badge">32</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/ios">ios <span class="badge">8</span></a></li>
+            
+          
+            
+            <li><a href="/tags/java">java <span class="badge">31</span></a></li>
+            
+          
+            
+            <li><a href="/tags/javascript">javascript <span class="badge">12</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/linux">linux <span class="badge">10</span></a></li>
+            
+          
+            
+            <li><a href="/tags/macos">macos <span class="badge">4</span></a></li>
+            
+          
+            
+            <li><a href="/tags/microsoft">microsoft <span class="badge">63</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/opencv">opencv <span class="badge">7</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/performance">performance <span class="badge">36</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/productivity">productivity <span class="badge">18</span></a></li>
+            
+          
+            
+            <li><a href="/tags/python">python <span class="badge">12</span></a></li>
+            
+          
+            
+          
+            
+            <li><a href="/tags/ruby">ruby <span class="badge">21</span></a></li>
+            
+          
+            
+            <li><a href="/tags/rust">rust <span class="badge">64</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/software-engineering">software-engineering <span class="badge">43</span></a></li>
+            
+          
+            
+            <li><a href="/tags/tooling">tooling <span class="badge">113</span></a></li>
+            
+          
+            
+            <li><a href="/tags/tools">tools <span class="badge">11</span></a></li>
+            
+          
+            
+            <li><a href="/tags/typescript">typescript <span class="badge">4</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/web">web <span class="badge">27</span></a></li>
+            
+          
+            
+          
+            
+          
+            
+          
+            
+          
+            
+            <li><a href="/tags/work">work <span class="badge">39</span></a></li>
+            
+          
+            
+          
+          </ul>
+        </li>
+        <li class="dropdown">
+          <button type="button" class="dropdown-toggle nav-dropdown-btn" data-toggle="dropdown" aria-expanded="false" aria-controls="nav-series-menu">series <b class="caret" aria-hidden="true"></b></button>
+          <ul id="nav-series-menu" class="dropdown-menu">
+          
+            <li><a href="/series/fuchsia-dev">fuchsia dev <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/jetpack-compose">jetpack-compose <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/jev-ai">jev ai <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/modern-c&#43;&#43;">modern c&#43;&#43; <span class="badge">4</span></a></li>
+          
+            <li><a href="/series/modern-concurrency">modern concurrency <span class="badge">2</span></a></li>
+          
+            <li><a href="/series/rust-52-projects">rust-52-projects <span class="badge">34</span></a></li>
+          
+            <li><a href="/series/tiny-llm-runner-deep-dive">tiny-llm-runner-deep-dive <span class="badge">9</span></a></li>
+          
+            <li><a href="/series/zeroclaw">zeroclaw <span class="badge">5</span></a></li>
+          
+          </ul>
+        </li>
+      </ul>
+      <search>
+        <form class="navbar-form navbar-left" action="/search/" method="get">
+          <div class="form-group">
+            <label for="nav-search-input" class="visually-hidden">Search posts</label>
+            <input id="nav-search-input" class="form-control" type="search" name="q" placeholder="search">
+          </div>
+          <button type="submit" class="btn btn-default">submit</button>
+        </form>
+      </search>
+      <ul class="nav navbar-nav navbar-right">
+        <li><a href="/pages/about">about</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+    </div>
+
+  <div class="row">
+    <main id="main-content" class="col-md-9" data-pagefind-body>
+          <div class="row">
+      <div class="col-xs-6">
+        
+        <section id="prev" class="text-left">
+          <a class="previous" href="/posts/2026/12-03-rust-io-uring-beyond-epoll/">
+            <span class="glyphicon glyphicon-circle-arrow-left"></span>
+            超越 epoll 的效能邊界
+          </a>
+        </section>
+        
+      </div>
+      <div class="col-xs-6">
+        
+        <section id="next" class="text-right">
+          <a class="next" href="/posts/2026/12-25-solomons-key-skx-web-port/">
+            把《所羅門之鑰》SKX 完整搬進瀏覽器
+            <span class="glyphicon glyphicon-circle-arrow-right"></span>
+          </a>
+        </section>
+        
+      </div>
+    </div>
+      <h1 class="post-title" data-pagefind-meta="title">追蹤 Lightroom Classic 匯出卡死的除錯實錄</h1>
+      
+      <div class="post-subtitle">從記憶體壓力誤導到 CameraRaw.dll 逆向，找出讓六條執行緒無限等待的優先權門檻</div>
+      
+      <div class="post-meta">
+        <span class="post-date">December 23, 2026</span>
+        
+        <a href="/categories/programming"><span class="label label-info">programming</span></a>
+        
+        
+        <a href="/tags/windows"><span class="label label-primary">windows</span></a>
+        
+        <a href="/tags/debugging"><span class="label label-primary">debugging</span></a>
+        
+        <a href="/tags/reverse-engineering"><span class="label label-primary">reverse-engineering</span></a>
+        
+        <a href="/tags/lightroom"><span class="label label-primary">lightroom</span></a>
+        
+        <a href="/tags/ai-assisted"><span class="label label-primary">ai-assisted</span></a>
+        
+        
+
+      </div>
+      <div class="post-content">
+        
+    <img src="/posts/2026/12-23-debugging-lightroom-classic-export-hang/featured.jpg" alt="Lightroom Classic 匯出卡死除錯特色插圖：六張發光照片停在橘紅色能量閘門前，透過發光橘線連向停住的金色滑桿，上方以青色光束照出隱藏的優先權阻斷關聯" width="1344" height="756" decoding="async" fetchpriority="high" class="img-responsive post-image">
+<p>前陣子在 Windows 11 上用 Adobe Lightroom Classic 16.0 匯出照片時，遇到一個頗詭異的狀況：匯出進度條直接停在原地一動也不動，就算再觸發好幾次匯出，也只是把新的工作排進佇列裡一起發呆。</p>
+<p>怪的是，Lightroom Classic 的介面完全沒當機——切換分頁、點開選單、捲動縮圖全都順暢得很。遇到這種事，大部分人的直覺大概是把軟體關掉重開就完事了；但我當下反而有點好奇：一個 UI 反應靈敏、完全沒凍結的程式，到底是怎麼把所有匯出任務安安靜靜地卡死的？</p>
+<p>與其直接殺掉行程讓現場煙消雲散，不如趁它還活著，在不中斷目前工作階段的前提下把它拆開來看個明白。整趟追查走下來，中間差點被一條看起來很有說服力的記憶體警告誤導，繞過標準死鎖偵測的盲區，一路摸進 163 MB 的 <code>CameraRaw.dll</code> 裡，最後找到一個只要切回 Develop 模組隨便拉一下滑桿、不用重開軟體就能馬上解除卡死的方法。</p>
+<div class="markdown-alert markdown-alert-note">
+  <div class="markdown-alert-title"><i class="fa fa-info-circle"></i><span>&nbsp;Note</span>
+  </div>
+  <div class="markdown-alert-content"><p>先坦白一下：後面除錯過程裡寫的「我」，其實是指我的 AI agent。實際動手跑 PowerShell、寫 Python stack walker、反組譯 <code>CameraRaw.dll</code> 並核對活體記憶體的都是它，我負責遇到卡死、交辦現場，以及最後切回 Develop 模組拉一下滑桿。</p></div>
+</div><h2 id="現場環境與第一輪排除">現場環境與第一輪排除</h2>
+<p>先記錄一下案發時的軟硬體環境，方便對照後面出現的版本偏移與外掛行為：</p>
+<ul>
+<li><strong>應用程式</strong>：Adobe Lightroom Classic <code>16.0 [202611041403-7ac14c66]</code>，內建 Camera Raw <code>19.0 [2790]</code></li>
+<li><strong>作業系統與硬體</strong>：Windows 11 x64、32 GB RAM、NVIDIA RTX 4070 SUPER（12 GB VRAM）</li>
+<li><strong>已安裝外掛</strong>：Immich、Lightroom MCP、TourBox（<code>Tourbox.lrplugin</code>）</li>
+</ul>
+<p>第一時間先不猜原因，直接用 PowerShell（<code>Get-Process</code>、<code>Win32_Process</code> 與 Win32 視窗列舉搭配 <code>IsHungAppWindow</code>）對執行中的 <code>Lightroom.exe</code>（PID <code>67864</code>）做一次快速體檢：</p>
+<ul>
+<li><strong>視窗回應狀態</strong>：主視窗 <code>AgWinMainFrame</code> 回報 <code>Responding = True</code>、<code>Hung = False</code>，訊息迴圈正常運轉。</li>
+<li><strong>CPU 與磁碟活動</strong>：在 2 秒取樣區間內，CPU 消耗時間差為 <code>0.000s</code>（0% CPU），行程內當時共有 203 條執行緒與 4,590 個 handle，磁碟 I/O 幾乎靜止（約 24 KB 讀取、約 21 KB 寫入）。</li>
+<li><strong>外部相依與系統紀錄</strong>：子行程只有處於閒置狀態的 <code>dynamiclinkmanager.exe</code>；TCP socket 清單中沒有卡住的遠端上傳或匯出連線；Windows 事件檢視器裡也沒有 GPU TDR（顯示卡驅動重設）或應用程式無回應紀錄。</li>
+</ul>
+<p>這一輪排除掉四種常見嫌疑：不是 UI 凍結、不是 CPU busy spin、不是 GPU 驅動當機，也不是網路連線卡住。整個匯出管線顯然是安安靜靜地停在某個被動等待（passive wait）裡。</p>
+<figure>
+    <img src="/posts/2026/12-23-debugging-lightroom-classic-export-hang/investigation-roadmap.svg" alt="Lightroom Classic 匯出卡死除錯推演路徑圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 1：從行程排除、日誌分析、非侵入式 minidump 到 CameraRaw.dll 逆向與不重開解法的完整除錯路徑</figcaption>
+  </figure>
+<h2 id="日誌裡的誤導線索與關鍵時間線">日誌裡的誤導線索與關鍵時間線</h2>
+<p>接著翻開 Lightroom 的主控台日誌 <code>%APPDATA%\Adobe\Lightroom\lrc_console.log</code>，裡頭立刻跳出兩條截然不同的線索。</p>
+<h3 id="看似合理的誤導每-15-秒一次的記憶體壓力警報">看似合理的誤導：每 15 秒一次的記憶體壓力警報</h3>
+<p>日誌裡塞滿了每 15 秒印一次的警告訊息，從 <code>DevelopModule: Memory pressure at Warning level!!</code> 一路升溫到 <code>Critical level!!!</code>。</p>
+<p>回頭核對當下的系統記憶體數值，壓力確實不小：</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">指標</th>
+					<th style="text-align: left">當時觀測值</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">系統虛擬記憶體提交（commit）</td>
+					<td style="text-align: left"><code>57.7 / 61.2 GB</code>（約 94%，剩餘 <code>3.55 GB</code>）</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><code>Lightroom.exe</code> private bytes</td>
+					<td style="text-align: left"><code>12.16 GB</code></td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><code>Lightroom.exe</code> resident working set</td>
+					<td style="text-align: left"><code>0.75 GB</code></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">GPU VRAM 使用量</td>
+					<td style="text-align: left"><code>9.55 / 12.28 GB</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>如果只看到這裡，很容易就會把問題怪到記憶體不足或過度換頁（paging）。但把這個假設跟第一輪的量測擺在一起對照，就會發現兜不起來：記憶體吃緊頂多讓程式狂做磁碟換頁、CPU 飆高、動作龜速，甚至直接觸發 OOM 崩潰；它無法解釋為什麼 <code>Lightroom.exe</code> 處在 0% CPU 且幾乎零磁碟 I/O 的完全靜止狀態。</p>
+<p>這條每隔 15 秒大喊大叫的 <code>Critical</code> 警告，其實只是這場除錯裡最像真兇的煙霧彈。</p>
+<h3 id="過濾雜訊後的關鍵時間線">過濾雜訊後的關鍵時間線</h3>
+<p>把不斷洗版的記憶體警告濾掉之後，日誌裡剩下四行安靜的時間紀錄（以下為節錄整理，<code>#</code> 後為整理註記）：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>03:05:19.605  Adding CR Tag: Export:Start        # 當時位於 com.adobe.ag.develop
+</span></span><span style="display:flex"><span>03:05:39.335  Module Switched: &#34;com.adobe.ag.develop&#34; to &#34;com.adobe.ag.library&#34;
+</span></span><span style="display:flex"><span>03:06:58.225  Adding CR Tag: Export:Start
+</span></span><span style="display:flex"><span>03:07:37.613  Adding CR Tag: Export:Start</span></span></code></pre></div>
+
+<p>三次 <code>Export:Start</code> 後面，沒有任何一條 <code>Export:Complete</code>。而且值得留意的是，第一次觸發匯出的 20 秒後，畫面就從 Develop 模組（<code>com.adobe.ag.develop</code>）切到了 Library 模組（<code>com.adobe.ag.library</code>）。當下還看不出這行模組切換有什麼特別，但它其實已經把最後的答案藏在眼前了。</p>
+<h2 id="為什麼標準死鎖偵測什麼都沒抓到">為什麼標準死鎖偵測什麼都沒抓到</h2>
+<p>既然行程裡有兩百多條執行緒處在被動等待，下一步最自然的念頭就是查死鎖。Windows 原生提供 Windows Wait Chain Traversal（WCT）API，可以從作業系統層級追蹤執行緒之間誰在等誰。</p>
+<p>我用 Python <code>ctypes</code> 呼叫 <code>advapi32.dll</code> 的 <code>OpenThreadWaitChainSession</code> 與 <code>GetThreadWaitChain</code>，掃遍 <code>Lightroom.exe</code> 當時全部 203 條執行緒，結果卻非常乾脆：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>Non-trivial wait chains: 0</span></span></code></pre></div>
+
+<p>一條有意義的等待鏈都沒有。</p>
+<p>這並不代表沒有卡住，而是把問題範圍大幅縮小了。WCT 能追蹤的是作業系統認得的同步原語與等待關係，例如 <code>CRITICAL_SECTION</code>、<code>Mutex</code>、<code>SendMessage</code>、ALPC 與 COM；如果阻塞發生在應用程式自己於使用者空間（user space）實作的同步原語，或是執行緒單純在等一個無名的核心 <code>Event</code> 或 <code>Semaphore</code>，作業系統根本無從得知「應該由哪一條執行緒負責喚醒它」，WCT 自然只能回報一片祥和。</p>
+<h2 id="非侵入式-minidump-與混合-stack-walking">非侵入式 Minidump 與混合 Stack Walking</h2>
+<p>既然 WCT 看不到 user-space 的等待關係，就必須直接看每一條執行緒的呼叫堆疊（call stack）。</p>
+<p>不過我並不想直接拿 live debugger 附掛上去——在記憶體已經吃緊的狀態下附掛除錯器，一旦操作不慎就可能把整個 Lightroom 視窗凍結甚至搞掛，現場也沒了。比較穩妥的做法，是走非侵入式的離線分析：</p>
+<ol>
+<li>透過 <code>dbghelp.dll</code> 的 <code>MiniDumpWriteDump</code>，只帶上 <code>MiniDumpWithHandleData | MiniDumpWithThreadInfo</code>（旗標值 <code>0x1004</code>），對 PID <code>67864</code> 拍下一份大約 <strong>1.7 MB</strong> 的輕量 minidump，既不收整塊 12 GB 的私有記憶體（private bytes），也不影響行程運作。</li>
+<li>寫一支 Python stack walker，呼叫 <code>dbghelp.dll</code> 的 <code>SymInitializeW</code>、<code>StackWalk64</code>、<code>SymFunctionTableAccess64</code>、<code>SymGetModuleBase64</code> 與 <code>SymFromAddr</code> 展開堆疊。因為這份輕量 dump 沒有內含所有載入 DLL 的完整映像，記憶體讀取回呼採用<strong>混合策略</strong>：執行緒的 stack 位元組從離線 <code>.dmp</code> 快照讀取，而 x64 堆疊展開所需的 PE unwind tables（<code>.pdata</code>）則以唯讀權限（<code>PROCESS_VM_READ</code>）直接向活著的 <code>Lightroom.exe</code> 查詢。</li>
+</ol>
+<p>到了拍下 minidump 快照的這個時間點，行程內的執行緒數比剛才做 WCT 掃描時多了 1 條（從 203 條變成 204 條）。展開全部 204 條執行緒後，共歸納出 58 組不重複的 call stack。絕大多數都在正常待命，像是 <code>NtUserGetMessage</code>、<code>AgTransitQueue_dequeueToLuaState</code>、<code>TpCallbackMayRunLong</code>、<code>Cnd_wait</code> 這類閒置迴圈。</p>
+<p>但在這 58 組堆疊裡，有 <strong>兩組共 6 條執行緒</strong> 立刻跳了出來（以下兩段堆疊皆為節錄，<code>...</code> 表示省略的中間框架，<code>#</code> 後為整理註記）。</p>
+<h3 id="5-條-cameraraw-匯出算圖執行緒">5 條 CameraRaw 匯出算圖執行緒</h3>
+<p><code>TID 69828</code>、<code>69048</code>、<code>50488</code>、<code>53804</code>、<code>66244</code> 五條執行緒全數停在完全相同的呼叫鏈上：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>ntdll.dll!NtWaitForSingleObject
+</span></span><span style="display:flex"><span>KERNELBASE.dll!WaitForSingleObjectEx
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x1bf9d1
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x14bb00
+</span></span><span style="display:flex"><span>CameraRaw.dll+0xe7393
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x107019        # dng_stream::Get
+</span></span><span style="display:flex"><span>...
+</span></span><span style="display:flex"><span>CameraRaw.dll!AgExport_load+0x857d</span></span></code></pre></div>
+
+<h3 id="1-條-lua-匯出任務執行緒">1 條 Lua 匯出任務執行緒</h3>
+<p>另一條 <code>TID 58040</code> 走的是寫檔與 C2PA 簽章路徑，但最頂端卻匯流到了跟上面 5 條完全一樣的五個呼叫框架：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>ntdll.dll!NtWaitForSingleObject
+</span></span><span style="display:flex"><span>KERNELBASE.dll!WaitForSingleObjectEx
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x1bf9d1
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x14bb00
+</span></span><span style="display:flex"><span>CameraRaw.dll+0xe7393
+</span></span><span style="display:flex"><span>CameraRaw.dll+0x10720b        # dng_stream::Put
+</span></span><span style="display:flex"><span>...
+</span></span><span style="display:flex"><span>msvcp140.dll!std::basic_ostream::write
+</span></span><span style="display:flex"><span>...
+</span></span><span style="display:flex"><span>adobe_c2pa.dll!adobe_ai_compliance_workflow_sign
+</span></span><span style="display:flex"><span>...
+</span></span><span style="display:flex"><span>AgKernel.dll!lua_resume</span></span></code></pre></div>
+
+<p>再從 minidump 裡檢查這 6 條執行緒傳給 <code>WaitForSingleObjectEx</code> 的 handle 與逾時參數，細節變得非常耐人尋味：每一條執行緒都在等待<strong>各自獨立的無名核心 <code>Semaphore</code></strong>，且逾時值全都是 <code>INFINITE</code>（<code>0xffffffff</code>）。</p>
+<p>六條執行緒、六個各自獨立的無名 semaphore、停在同一個 <code>CameraRaw.dll</code> 函式裡——這是典型的自製 user-space condition variable（Adobe DNG SDK 中的 <code>dng_condition</code>）特徵。這下也完全解釋了為什麼剛才 WCT 會回報零條等待鏈。</p>
+<h2 id="拆解-camerarawdlldng_priority_manager-的運作機制">拆解 CameraRaw.dll：dng_priority_manager 的運作機制</h2>
+<p>目標已經縮小到 <code>CameraRaw.dll</code> 裡那幾個連續位址，接下來直接拿出 <code>llvm-objdump -d --x86-asm-syntax=intel</code> 把這段共用呼叫鏈反組譯出來看（以下以 <code>CR_BASE</code> 代表 <code>CameraRaw.dll</code> 在行程中的載入基底位址；其靜態預設 image base 為 <code>0x180000000</code>）。</p>
+<p>順著堆疊從最內層往外追，整個同步與排程機制攤開得一清二楚：</p>
+<ul>
+<li><strong><code>CameraRaw.dll+0x1bf950</code> / <code>+0x14bae0</code></strong>（<code>dng_condition::Wait</code>）：將包含該執行緒專屬 semaphore 的 waiter 節點掛進鏈結串列，釋放關聯的 mutex 後呼叫 <code>WaitForSingleObjectEx(hSem, INFINITE)</code> 進入沉睡。</li>
+<li><strong><code>CameraRaw.dll+0xe7310</code></strong>（優先權檢查點）：同時被 <code>dng_stream::Get</code>（在 <code>+0x107014</code>）與 <code>dng_stream::Put</code>（在 <code>+0x107206</code>）呼叫。它會讀取目前執行緒 <code>sniffer-&gt;fPriority</code>（位於 <code>[rsi + 0x8]</code>，範圍 <code>0..4</code>），並對照位於 <code>CR_BASE+0x99b2f30</code> 的全域優先權管理器（其中各優先權層級的活躍計數陣列 <code>gCount[0..4]</code> 起始於 <code>+0x99b2f60</code>，共 5 個 32-bit 計數，涵蓋 <code>+0x99b2f60</code> 至 <code>+0x99b2f73</code>）。</li>
+<li><strong>讓位迴圈的判斷邏輯</strong>：<code>CameraRaw.dll+0xe7310</code> 會先掃描 <code>gCount[0..4]</code>，找出目前 <code>gCount[k] != 0</code> 的最高優先權等級 <code>highest_active_priority</code>。只要 <code>sniffer-&gt;fPriority &lt; highest_active_priority</code>，就待在迴圈裡反覆呼叫 <code>dng_condition::Wait(&amp;gPriorityCondition, &amp;gPriorityMutex, INFINITE)</code>，直到高優先權工作結束。</li>
+<li><strong><code>CameraRaw.dll+0xe71a0</code> / <code>+0xe7260</code> / <code>+0xe7000</code></strong>（<code>dng_priority_waiter</code>）：以 RAII 風格管理優先權門檻的建構子與解構子。建立 <code>dng_priority_waiter(priority, name)</code> 時會遞增 <code>gCount[priority]</code>；銷毀時則遞減計數，若最高活躍門檻因此下降，就對 <code>gPriorityCondition</code> 發出廣播喚醒正在排隊的低優先權執行緒。</li>
+</ul>
+<figure>
+    <img src="/posts/2026/12-23-debugging-lightroom-classic-export-hang/priority-blocking-flow.svg" alt="CameraRaw.dll dng_priority_manager 阻斷六條匯出執行緒架構圖" decoding="async" loading="lazy" class="img-responsive post-image">
+    <figcaption>圖 2：gTrackingWaiter 透過 dng_priority_waiter 將 gCount[2] 維持在 1，導致六條 fPriority = 1 的匯出執行緒在 dng_stream::Get / Put 被迫進入無限等待</figcaption>
+  </figure>
+<h3 id="讀取活體記憶體當場確認現場狀態">讀取活體記憶體，當場確認現場狀態</h3>
+<p>推論寫得再漂亮，還是得拿活體記憶體的實際數值來驗證。以唯讀方式開啟 PID <code>67864</code>，直接讀取 <code>CR_BASE+0x99b2f60</code> 處的 <code>gCount[0..4]</code>：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>gCount[0..4] = (0, 0, 1, 0, 0)</span></span></code></pre></div>
+
+<p>果然，優先權等級 <code>2</code>（<code>dng_priority_medium</code>）的活躍計數正牢牢停在 <strong><code>1</code></strong>。</p>
+<p>接著順著前面那 6 條卡住的匯出執行緒堆疊，逐一回讀它們各自的 <code>sniffer-&gt;fPriority</code>：5 條卡在 <code>dng_stream::Get</code> 的算圖 worker，加上 1 條卡在 <code>dng_stream::Put</code> / C2PA 簽章的 Lua 任務執行緒，<strong>全部 6 條的 <code>fPriority</code> 都是 <code>1</code></strong>。</p>
+<p>因為 <code>1 &lt; 2</code>，這 6 條匯出執行緒既沒有壞掉、也沒有發生死鎖，它們只是非常守規矩地依照 <code>dng_priority_manager</code> 的規則靠邊停車，苦苦等著那個把優先權門檻拉到 <code>2</code> 的傢伙收工。</p>
+<h2 id="在-163-mb-的二進位檔裡找出元兇">在 163 MB 的二進位檔裡找出元兇</h2>
+<p>問題立刻收斂成一個很精準的查詢：到底是誰建立了那個把 <code>gCount[2]</code> 設成 <code>1</code> 的 <code>dng_priority_waiter</code>，而且一直沒有把它銷毀？</p>
+<p>我掃描了這份 163 MB <code>CameraRaw.dll</code> 的 <code>.text</code> 區段，搜尋所有對 <code>dng_priority_waiter</code> 建構子（<code>+0xe71a0</code>）的直接呼叫指令，並交叉比對以 RIP-relative 定址參考 <code>gCount[0..4]</code> 的位置（後者主要落在 <code>dng_priority_manager</code> 與 <code>dng_priority_waiter</code> 自身維護計數的函式內）。</p>
+<p>結果出乎意料地乾淨——在靜態掃描 <code>.text</code> 區段找到的直接呼叫中，建構 <code>dng_priority_waiter</code> 的呼叫點<strong>只有唯一一個</strong>：位於函式 <code>CameraRaw.dll+0x10082e0</code> 內的 <code>CameraRaw.dll+0x100836e</code>，傳入的建構參數清清楚楚寫著 <code>dng_priority_waiter(2, &quot;tracking-priority&quot;)</code>。</p>
+<p>接著以靜態 image base 算出的絕對位址 <code>0x1810082e0</code>（即 <code>0x180000000 + 0x10082e0</code>），在 <code>CameraRaw.dll</code> 裡反查它出現在哪一張 Lua <code>luaL_Reg</code> 註冊表中，立刻拿到了這個 C 函式暴露給 Lua 層的正式名稱：<strong><code>turnMouseTrackingOnOff</code></strong>。</p>
+<p>以下是根據 <code>CameraRaw.dll+0x10082e0</code> 反組譯結果還原出的邏輯示意（非原始碼逐字摘錄）：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-cpp" data-lang="cpp"><span style="display:flex"><span><span style="color:#75715e">// 根據 CameraRaw.dll+0x10082e0 反組譯還原之邏輯示意
+</span></span></span><span style="display:flex"><span><span style="color:#66d9ef">static</span> std<span style="color:#f92672">::</span>unique_ptr<span style="color:#f92672">&lt;</span>dng_priority_waiter<span style="color:#f92672">&gt;</span> gTrackingWaiter; <span style="color:#75715e">// 位於 CR_BASE+0x98bcc70
+</span></span></span><span style="display:flex"><span>
+</span></span><span style="display:flex"><span><span style="color:#66d9ef">int</span> <span style="color:#a6e22e">turnMouseTrackingOnOff</span>(lua_State <span style="color:#f92672">*</span>L) {
+</span></span><span style="display:flex"><span>    <span style="color:#66d9ef">if</span> (lua_toboolean(L, <span style="color:#ae81ff">1</span>)) {
+</span></span><span style="display:flex"><span>        <span style="color:#66d9ef">if</span> (<span style="color:#f92672">!</span>gTrackingWaiter) {
+</span></span><span style="display:flex"><span>            gTrackingWaiter.reset(
+</span></span><span style="display:flex"><span>                <span style="color:#66d9ef">new</span> dng_priority_waiter(<span style="color:#ae81ff">2</span>, <span style="color:#e6db74">&#34;tracking-priority&#34;</span>)
+</span></span><span style="display:flex"><span>            );
+</span></span><span style="display:flex"><span>        }
+</span></span><span style="display:flex"><span>    } <span style="color:#66d9ef">else</span> {
+</span></span><span style="display:flex"><span>        gTrackingWaiter.reset(<span style="color:#66d9ef">nullptr</span>);
+</span></span><span style="display:flex"><span>    }
+</span></span><span style="display:flex"><span>    <span style="color:#66d9ef">return</span> <span style="color:#ae81ff">0</span>;
+</span></span><span style="display:flex"><span>}</span></span></code></pre></div>
+
+<p>再次讀取執行中 <code>Lightroom.exe</code> 的活體記憶體，這次直指 <code>CR_BASE+0x98bcc70</code>：</p>
+
+  <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none"><code class="language-text" data-lang="text"><span style="display:flex"><span>gTrackingWaiter = 0x16c508e20
+</span></span><span style="display:flex"><span>  priority = 2
+</span></span><span style="display:flex"><span>  name     = &#34;tracking-priority&#34;</span></span></code></pre></div>
+
+<p>到這裡已經人贓俱獲。最後一步是往外層追，看看 Lightroom 的哪個模組會呼叫這個透過 Lua 暴露的 <code>turnMouseTrackingOnOff</code>。掃描 Lightroom 安裝目錄下的模組後，在 <code>Develop.lrmodule</code>（Lightroom 封裝 Develop 模組 Lua 腳本的套件）裡找到唯一的呼叫處：<code>maybeBlackoutCanWaitBackgroundThreads</code>，旁邊還帶著一行一目了然的除錯字串 <code>&quot;Black out background tasks: &quot;</code>。</p>
+<h2 id="原本的設計意圖以及失靈的邊界條件">原本的設計意圖，以及失靈的邊界條件</h2>
+<p>把這一切拼起來之後，Lightroom 團隊原本的設計邏輯其實非常合理：當使用者在 Develop（編輯相片）模組拖動曝光、對比或色溫滑桿時，為了讓即時預覽畫面不跟背景算圖搶 CPU 與磁碟 I/O，<code>Develop.lrmodule</code> 會透過 <code>turnMouseTrackingOnOff(true)</code> 建立 <code>gTrackingWaiter</code>，把 CameraRaw 的優先權門檻暫時抬升到 <code>2</code>（<code>&quot;tracking-priority&quot;</code>）。如此一來，所有背景匯出與預覽算圖執行緒（<code>fPriority = 1</code>）在進入 <code>dng_stream::Get</code> 或 <code>dng_stream::Put</code> 時就會立刻禮讓；等到滑鼠放開滑桿、觸發 <code>stopTracking</code> 時，再呼叫 <code>turnMouseTrackingOnOff(false)</code> 釋放 <code>gTrackingWaiter</code>，把門檻降回 <code>0</code> 並喚醒所有背景任務。</p>
+<p>這套機制在單純用滑鼠操作時運作順暢，但在跨模組切換與外掛生態的邊界條件下就容易留下破口。</p>
+<p>回頭對照一開始在 <code>lrc_console.log</code> 看到的時間線：Lightroom 早在 <code>03:05:39</code> 就已經從 Develop 模組切換到 <strong>Library（圖庫）模組</strong>，可是在我們檢查活體記憶體時，<code>gTrackingWaiter</code> 依然穩穩地活著，沒有被任何人清掉。從當下的環境線索與實作觀察來看，有兩條最值得懷疑的誘發路徑（仍屬推論，尚未錄製重現事件確認）：</p>
+<ol>
+<li><strong>在 tracking 狀態尚未收尾時直接切換模組</strong>：如果離開 Develop 進入 Library 的瞬間 tracking 還沒結束，且模組切換沒有對稱呼叫 <code>turnMouseTrackingOnOff(false)</code>，進入 Library 後就不再有滑桿放開事件來幫忙清掉它。</li>
+<li><strong>外部控制器外掛的互動邊界</strong>：檢查已安裝的 <code>Tourbox.lrplugin</code> 確實發現，它在調整參數時呼叫了 <code>LrDevelopController.setValue(...)</code> 而沒有呼叫 <code>LrDevelopController.stopTracking()</code>。雖然 Lightroom SDK 文件記載 <code>LrDevelopController</code> 的 tracking 狀態一般會在停止調整一段時間後自動關閉（預設 2 秒，且 <code>stopTracking()</code> 需在 Develop 模組作用時呼叫），但單純從外掛原始碼無法排除它在特定時機點與模組切換交錯時，導致背景遮蔽狀態未能順利收尾的可能。</li>
+</ol>
+<p>由於現場沒有事發當時的完整輸入紀錄，無法百分百斷言這次究竟是哪一條路徑（或兩者疊加）造成的；能透過活體記憶體百分之百確認的事實是：切到 Library 模組之後，<code>gTrackingWaiter</code> 並未被釋放，<code>gCount[2]</code> 一直維持在 <code>1</code>，進而讓所有優先權低於 <code>2</code> 的匯出執行緒陷入無限期等待。</p>
+<h2 id="不用重開軟體的快速解法">不用重開軟體的快速解法</h2>
+<p>既然我們已經確認 <code>turnMouseTrackingOnOff(false)</code> 會把 <code>gTrackingWaiter</code> 設為 <code>nullptr</code>、將 <code>gCount[2]</code> 遞減回 <code>0</code>，並由 <code>dng_priority_waiter</code> 解構子廣播喚醒 <code>gPriorityCondition</code>，那其實根本不需要重開 Lightroom Classic，也不用把排隊中的匯出工作全部砍掉重來。</p>
+<p>解法簡單到有點好笑：</p>
+<ol>
+<li>按下 <code>D</code> 切回 <strong>Develop</strong> 模組。</li>
+<li>用滑鼠隨便抓一個滑桿稍微拖動一下，然後放開滑鼠按鍵（再按 <code>Ctrl+Z</code> 把數值復原）。</li>
+</ol>
+<p>滑鼠放開的那一瞬間，Lightroom 就會正常走完 <code>stopTracking</code> ➔ <code>turnMouseTrackingOnOff(false)</code> 流程，銷毀那個卡住全域優先權門檻的 <code>gTrackingWaiter</code>。原本卡在背景停滯不動的匯出工作立刻恢復推進，進度條重新往前跑，整批照片順利匯出完成（代表先前被門檻擋住的 6 條執行緒都已順利脫困）。</p>
+<h2 id="這次除錯帶來的幾個收穫">這次除錯帶來的幾個收穫</h2>
+<p>回頭看這整個從一頭霧水到免重開解套的過程，有幾個除錯習慣與系統設計的體會蠻值得記下來：</p>
+<ul>
+<li><strong>最吵的錯誤訊息未必是元兇</strong>：每 15 秒不斷洗版的 <code>Critical</code> 記憶體壓力警告看起來非常有說服力，數值上系統 commit 也真的衝到 94%。如果沒有先把 0% CPU 與近乎零 I/O 這組物理現象擺在旁邊交叉比對，很容易就會被拉去清理記憶體、重開軟體，永遠不知道真正的卡點在哪裡。</li>
+<li><strong>認識診斷工具的觀測邊界</strong>：WCT 回報零條等待鏈並不是浪費時間——它幫我們迅速排除了 OS 層級的鎖競爭與視窗訊息死鎖，直接把注意力指向 user-space 條件變數與無名 semaphore。</li>
+<li><strong>用非侵入式手段保留現場</strong>：1.7 MB 的輕量 minidump 加上從活體行程唯讀 <code>.pdata</code> 的混合 stack walking，是個在 Windows 上相當實用的組合。既不用冒著弄崩目標程式的風險掛上即時除錯器，又能把所有執行緒的堆疊與關鍵全域變數精準核對出來。</li>
+<li><strong>成對狀態機需要防禦性收尾</strong>：像 <code>turnMouseTrackingOnOff(true)</code> 與 <code>turnMouseTrackingOnOff(false)</code> 這種會直接暫停所有低優先權背景管線的全域開關，如果只依賴呼叫端嚴格成對操作，在模組切換或第三方外掛介入時就很容易留下孤兒狀態。要是在模組切換（<code>Module Switched</code>）或閒置逾時時補上一道防禦性重設，這類「一卡就是永遠」的狀況其實完全可以避免。</li>
+</ul>
+<p>下次如果再碰到 Lightroom Classic 介面順得很、匯出進度條卻死活不動，別急著開工作管理員結束工作——先按個 <code>D</code> 切回 Develop 模組、拉一下滑桿再放開，說不定就能救回你正在排隊的整批匯出任務。</p>
+
+      </div>
+
+      <hr>
+      <script src="https://utteranc.es/client.js"
+        repo="p47t/p47t.github.io"
+        issue-term="pathname"
+        theme="github-light"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+    </main>
+    <div class="col-md-3">
+      <aside class="toc">
+        
+
+
+
+
+
+
+<nav id="toc" data-toggle="toc" aria-label="Table of contents">
+  
+  <ul class="nav">
+  </ul>
+</nav>
+
+      </aside>
+    </div>
+  </div>
+    </div>
+
+    <div class="row">
+    <div class="col-md-12">
+      <footer id="footer" class="text-center" data-pagefind-ignore>
+        © Patrick Tsai 2003-2026.
+        Proudly powered by <a href="http://gohugo.io/">Hugo</a>.
+      </footer>
+    </div>
+  </div>
+
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.11.0/jquery.min.js" integrity="sha384-/Gm+ur33q/W+9ANGYwB2Q4V0ZWApToOzRuA8md/1p9xMMxpqnlguMvk8QuEFWA1B" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://netdna.bootstrapcdn.com/bootstrap/3.1.1/js/bootstrap.min.js" integrity="sha384-oFMgcGzKX7GaHtF4hx14KbxdsGjyfHK6m1comHjI1FH6g4m6qYre+4cnZbwaYbHD" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script>
+    $(document)
+      .on('show.bs.dropdown hide.bs.dropdown', '.dropdown', function (e) {
+        $(this).children('[data-toggle="dropdown"]').attr('aria-expanded', e.type === 'show');
+      })
+      .on('show.bs.collapse hide.bs.collapse', '#bs-example-navbar-collapse-1', function (e) {
+        $('[data-target="#bs-example-navbar-collapse-1"]').attr('aria-expanded', e.type === 'show');
+      });
+  </script>
+  <script src="/js/bootstrap-toc.min.js"></script>
+  <script>
+    (function () {
+      function initTocScrollspy() {
+        var toc = document.getElementById('toc');
+        if (!toc) return;
+        var links = Array.from(toc.querySelectorAll('a[href^="#"]'));
+        if (!links.length) return;
+
+        var targets = [];
+        links.forEach(function (link) {
+          var id = link.getAttribute('href').slice(1);
+          var target = id ? document.getElementById(id) : null;
+          if (target) {
+            if (!target.hasAttribute('tabindex')) {
+              target.setAttribute('tabindex', '-1');
+            }
+            targets.push({ id: id, el: target, link: link });
+          }
+        });
+
+        if (window.CSS && CSS.supports && CSS.supports('scroll-target-group: auto')) {
+          var syncAriaCurrent = function () {
+            var current = toc.querySelector('a:target-current');
+            links.forEach(function (link) {
+              link.setAttribute('aria-current', link === current ? 'true' : 'false');
+            });
+          };
+          syncAriaCurrent();
+          document.addEventListener('scrollend', syncAriaCurrent, { passive: true });
+        } else if ('IntersectionObserver' in window) {
+          var setActive = function (activeId) {
+            links.forEach(function (link) {
+              var isActive = link.getAttribute('href') === '#' + activeId;
+              link.classList.toggle('target-current', isActive);
+              link.setAttribute('aria-current', isActive ? 'true' : 'false');
+            });
+          };
+          var observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                setActive(entry.target.id);
+              }
+            });
+          }, { rootMargin: '-20% 0px -70% 0px', threshold: 0 });
+          targets.forEach(function (t) { observer.observe(t.el); });
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+          setTimeout(initTocScrollspy, 0);
+        });
+      } else {
+        setTimeout(initTocScrollspy, 0);
+      }
+    })();
+  </script>
+  <script>
+  (function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
+  (i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
+  m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
+  })(window,document,'script','//www.google-analytics.com/analytics.js','ga');
+
+  ga('create', 'UA-73968064-1', 'auto');
+  ga('send', 'pageview');
+
+</script>
+
+
+  <script src="/js/prism.js"></script>
+  
+
+  
+
+</body>
+</html>

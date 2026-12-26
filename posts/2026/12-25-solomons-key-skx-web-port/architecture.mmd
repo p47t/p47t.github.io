@@ -1,0 +1,20 @@
+flowchart TD
+    Source["上游原始碼與資產（nillkitty/SKX ➔ p47t/SKX）<br/>60 個 C# / MonoGame 原始檔（約 19.7k 非空行）、Content.mgcb、BMP 精靈圖<br/>46 個 OGG / WAV、4 支 Content/*.fx、cspace.bndl（328 關 + 3 Demo）"]
+
+    Pipeline["可重現建置與資產管線（web/scripts/）<br/>prepare-assets.mjs（解析 MGCB、#FF00FF 去背 BMP ➔ PNG、輸出追溯用 manifest.json）<br/>translate-tables.mjs（同步枚舉與 111 組動畫表）· Vite 8 靜態打包（base: './'）"]
+
+    Root["Composition Root（web/src/Program.ts）<br/>啟動預載、組裝平台介面、驅動 requestAnimationFrame + 16ms 固定步長迴圈<br/>處理分頁失焦暫停、按鍵釋放與 WebGL context loss 偵測及重載提示"]
+
+    subgraph Runtime["SKX Web 執行期三層架構（零執行期 npm 相依套件）"]
+        direction TB
+        GameLayer["遊戲邏輯直譯層（src/ · Modes/ · Objects/ · Editor/）<br/>Game ➔ World ➔ Level ➔ 25 個 GameObject、Layout、Spell、Sound、10 個編輯子模式<br/>嚴禁直接觸碰 DOM、WebGL、Web Audio 或 localStorage"]
+
+        CompatLayer["MonoGame / .NET 相容層（src/compat/）<br/>Numeric（Banker's Rounding、IntDivide、SpawnBit、RNG）、Framework 值型別<br/>SpriteBatch 與輸入 / 音訊契約（純 TypeScript，可在 Node.js 無頭測試）"]
+
+        PlatformLayer["瀏覽器平台適配與著色器層（src/platform/ · src/shaders/）<br/>WebGLGraphics（World.Surface RenderTarget + composite GLSL + gl.NEAREST）· WebAudio<br/>BrowserInput（鍵盤 / 滑鼠 / Gamepad）· FixedStep（62.5 Hz）· SessionStore"]
+
+        GameLayer -->|"呼叫相容層與介面契約"| CompatLayer
+        PlatformLayer -.->|"實作平台介面契約"| CompatLayer
+    end
+
+    Source --> Pipeline --> Root --> Runtime
