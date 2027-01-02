@@ -1,0 +1,242 @@
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Simply Patrick </title>
+    <link>https://blog.simplypatrick.com/tags/webgl/</link>
+    <author>Patrick Tsai</author>
+    <rights>Copyright (c) 2003 - 2016, Patrick Tsai; all rights reserved.</rights>
+    <updated>2026-12-25 00:00:00 -0800 -0800</updated>
+    
+    <item>
+      <title>把《所羅門之鑰》SKX 完整搬進瀏覽器</title>
+      <link>https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/</link>
+      <pubDate>Fri, 25 Dec 2026 00:00:00 -0800</pubDate>
+      <author>Patrick Tsai</author>
+      <guid>https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/</guid>
+      <description>
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/featured.jpg&#34; alt=&#34;《所羅門之鑰》Classic Room 1 的 3D 化正面橫向模型插圖：還原石磚與發光魔術磚配置、壁面金色牡羊浮雕與銅鈴、左側揮杖造磚的 Dana、中央 Goblin、右側懸浮金鑰與底部拱形木門&#34; width=&#34;1344&#34; height=&#34;756&#34; decoding=&#34;async&#34; fetchpriority=&#34;high&#34; class=&#34;img-responsive post-image&#34;&gt;
+&lt;p&gt;1987 年 Tecmo 在紅白機（NES）上推出的《所羅門之鑰》（&lt;em&gt;Solomon&amp;rsquo;s Key&lt;/em&gt;），是我小時候最愛玩的一款動作解謎遊戲。操縱小魔法師 Dana 在有限時間內造磚、破磚、閃躲各種怪脾氣的敵人、抓準時機拿鑰匙衝進大門，那種結合平台跳躍手感與腦力解謎的節奏，到現在還是覺得相當迷人。&lt;/p&gt;
+&lt;p&gt;這些年來，我一直有個念頭：能不能把這款遊戲搬到現代環境，最好是打開瀏覽器就能直接玩？網路上早有強者用 C# 與 MonoGame 寫了相當完整的開源重製版 &lt;a href=&#34;https://github.com/nillkitty/SKX&#34;&gt;&lt;strong&gt;SKX&lt;/strong&gt; (&lt;code&gt;nillkitty/SKX&lt;/code&gt;)&lt;/a&gt;，但光是原版引擎就有 60 個 C# 檔案、將近兩萬行程式碼，裡頭塞滿數十種敵人 AI、上百組精靈動畫、超過三百個關卡資料，甚至還內建一整套關卡編輯器。靠下班後的零碎時間手工重寫一遍，老實說幾乎是不可能的任務。&lt;/p&gt;
+&lt;p&gt;直到這兩年 AI coding agent 真的成熟起來，我才重新把這個壓在心底多年的專案翻出來。不過這一次，我沒打算讓 agent 憑感覺「寫一個長得像所羅門之鑰的小遊戲」，而是先把架構邊界、數值語意規則與自動化對齊驗證（verification loop）定死，讓 AI agent 以原始 C# 程式碼當成唯一行為標準，把整套引擎紮紮實實地搬進瀏覽器。&lt;/p&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/01-title-screen.png&#34; alt=&#34;瀏覽器中以 WebGL2 渲染的《Solomon&amp;#39;s Key X》經典藍天標題畫面&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 1：在瀏覽器中實際執行的 SKX Web Port 標題畫面（256×240 原生解析度 3× 整數倍最近鄰縮放）&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h2 id=&#34;專案規模與完成度一覽&#34;&gt;專案規模與完成度一覽&lt;/h2&gt;
+&lt;p&gt;這篇文章討論的實作對應我的 fork 專案 &lt;a href=&#34;https://github.com/p47t/SKX&#34;&gt;&lt;code&gt;p47t/SKX&lt;/code&gt;&lt;/a&gt; 的 &lt;code&gt;web/&lt;/code&gt; 子目錄（以 commit &lt;code&gt;6555827&lt;/code&gt; 為準，上游基於 &lt;code&gt;nillkitty/SKX&lt;/code&gt;）。先攤開實際核實過的專案規模，讓大家對這次移植的工作量有個具體畫面：&lt;/p&gt;
+&lt;table&gt;
+	&lt;thead&gt;
+			&lt;tr&gt;
+					&lt;th style=&#34;text-align: left&#34;&gt;面向&lt;/th&gt;
+					&lt;th style=&#34;text-align: left&#34;&gt;專案實況（對應 commit &lt;code&gt;6555827&lt;/code&gt;）&lt;/th&gt;
+			&lt;/tr&gt;
+	&lt;/thead&gt;
+	&lt;tbody&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;上游原始 C# 程式碼&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;60 個 &lt;code&gt;.cs&lt;/code&gt; 檔案，約 19,660 非空行（含空行與註解 22,708 行；.NET 8 + MonoGame DesktopGL + MonoGame.Extended + Newtonsoft.Json）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;Web 執行期程式碼&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;web/src/&lt;/code&gt; 共 88 個 &lt;code&gt;.ts&lt;/code&gt; / &lt;code&gt;.glsl&lt;/code&gt; 檔案，約 12,500 非空行（總計 13,566 行）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;自動化測試程式碼&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;web/validation/&lt;/code&gt; 共 32 個 &lt;code&gt;.ts&lt;/code&gt; 檔案，約 5,280 非空行（總計 6,135 行）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;執行期 npm 相依套件&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;strong&gt;0 個&lt;/strong&gt;（&lt;code&gt;web/package.json&lt;/code&gt; 沒有 &lt;code&gt;dependencies&lt;/code&gt;，僅 5 個開發工具：TypeScript 7、Vite 8、tsx、Playwright、&lt;code&gt;@types/node&lt;/code&gt;）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;原始 C# 檔案覆蓋率&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;60 / 60 全數完成翻譯與審查，0 個未解缺口（記錄於 &lt;code&gt;web/validation/coverage.json&lt;/code&gt;）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;自動化驗證矩陣&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;200 個 Node.js headless 測試（56 unit + 12 contracts + 103 integration + 29 parity）+ 81 個 Playwright 跨瀏覽器實測（27 項 × Chromium / Firefox / WebKit）+ 38 個區塊的 .NET 8 活體比對&lt;/td&gt;
+			&lt;/tr&gt;
+	&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;整個 Web 執行期沒有拉進任何遊戲框架或前端執行期套件，完全靠原生 TypeScript 搭配 &lt;strong&gt;WebGL2&lt;/strong&gt;、&lt;strong&gt;Web Audio API&lt;/strong&gt;、&lt;strong&gt;HTML5 Gamepad API&lt;/strong&gt; 與 &lt;code&gt;localStorage&lt;/code&gt; 撐起來。在遊戲內容上也幾乎沒有縮水：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;25 種完整物件&lt;/strong&gt;：&lt;code&gt;Dana&lt;/code&gt;、&lt;code&gt;Goblin&lt;/code&gt;、&lt;code&gt;Gargoyle&lt;/code&gt;、&lt;code&gt;Dragon&lt;/code&gt;、&lt;code&gt;Demonhead&lt;/code&gt;、&lt;code&gt;Wallhugger&lt;/code&gt;、&lt;code&gt;PanelMonster&lt;/code&gt;、&lt;code&gt;Salamander&lt;/code&gt;、&lt;code&gt;Sparky&lt;/code&gt;、&lt;code&gt;Ghost&lt;/code&gt;、&lt;code&gt;Droplet&lt;/code&gt;、&lt;code&gt;Fairy&lt;/code&gt;、&lt;code&gt;Jack&lt;/code&gt; 等角色、敵人與特效全數到位。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;328 個關卡佈局與 3 段 Demo 重播&lt;/strong&gt;：無損載入原始 &lt;code&gt;Content/cspace.bndl&lt;/code&gt; 內的全部 328 個 layout（Classic 62 個、Plus 178 個、Test 88 個，涵蓋上游 53 關 Classic、170+ 關 Plus 與隱藏房間），並且補建還原了原版 NES 的 &lt;strong&gt;Room 49（救公主）&lt;/strong&gt; 與 &lt;strong&gt;Room 50（所羅門之鑰最終關）&lt;/strong&gt; 佈局。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;111 組動畫腳本與全部遊戲模式&lt;/strong&gt;：包含 &lt;code&gt;TitleScreen&lt;/code&gt;、&lt;code&gt;Level&lt;/code&gt;、&lt;code&gt;LevelSelect&lt;/code&gt;、&lt;code&gt;SoundTest&lt;/code&gt;、&lt;code&gt;AnimTest&lt;/code&gt;、&lt;code&gt;ClassicEnding&lt;/code&gt;（結局 A / B / C），以及內建的完整關卡編輯器（&lt;code&gt;LevelEdit&lt;/code&gt; 搭配 &lt;code&gt;web/src/Editor/&lt;/code&gt; 內 11 支檔案——含抽象基底 &lt;code&gt;EditorMode.ts&lt;/code&gt; 與 &lt;strong&gt;10 種編輯子模式&lt;/strong&gt;）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;多樣化輸入&lt;/strong&gt;：鍵盤、滑鼠指標，以及透過 HTML5 Gamepad API 支援 Xbox / PlayStation / USB 手把熱插拔。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/02-classic-room1-gameplay.png&#34; alt=&#34;Classic Room 1 實際遊玩畫面，上方為 32px HUD，下方為主角 Dana、Goblin、黃色磚塊、鑰匙與大門&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 2：Classic Room 1 實機遊玩畫面——256×208 遊戲視口搭配頂部 32px HUD（SCORE、LIFE、剩餘生命與火球計量）&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h2 id=&#34;怎麼用-ai-agent-完成這場移植方法論與五階段演進&#34;&gt;怎麼用 AI agent 完成這場移植：方法論與五階段演進&lt;/h2&gt;
+&lt;p&gt;讓 AI agent 處理近兩萬行程式碼的跨語言移植，最容易失敗的做法就是直接丟一句「幫我把這個 repo 轉成 TypeScript」。只要缺少硬性的架構界線與行為基準，agent 很快就會開始「自由發揮」，寫出一堆看起來會動、但跳躍手感、碰撞判定或刷怪時序全都走味的程式碼。&lt;/p&gt;
+&lt;p&gt;這次能把專案穩定落地，關鍵在於先把遊戲的原始 C# 程式碼定位為&lt;strong&gt;唯一行為黃金標準&lt;/strong&gt;（behavioral reference），再照著明確的規格書分階段推進：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;先打地基、再動手寫程式（2026 年 1 月）&lt;/strong&gt;：先把上游 SKX 專案升級到 .NET 8，接著撰寫 &lt;code&gt;CLAUDE.md&lt;/code&gt; 與一份最初 343 行（後續隨開發擴充至 426 行）的架構藍圖 &lt;code&gt;web/PLAN.md&lt;/code&gt;。在寫下第一行 TypeScript 遊戲邏輯之前，就把分層規則、MonoGame 依賴盤點、C# 數值語意與驗收門檻全部訂清楚。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;集中火力分五個 Phase 落地（2026 年 9 月底，約 5 天）&lt;/strong&gt;：
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Phase 1（Gameplay Foundations）&lt;/strong&gt;：建立資產管線、相容層與 C# 參考驗證 harness，先打通 Dana 的物理移動、跳躍、造磚破磚、火球、碰撞、HUD、音效與瀏覽器存檔。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Phase 2（Playable Bundled-Room Path）&lt;/strong&gt;：串起未經修改的真實 Classic Room 1 ➔ Room 2 端對端遊玩路徑，加入 Goblin、Gargoyle、EnemyFireball、刷怪排程、過關星軌、死亡重試與頁面重載後的存檔恢復，並補上第一批 Playwright 實測。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Phase 3（Complete Gameplay &amp;amp; Non-Editor Modes）&lt;/strong&gt;：補齊全部 25 個物件類別、稽核全部 328 個關卡與 3 段 Demo、實作所有選單、診斷模式與三種結局，以及接通手把支援與房間預覽疊層（commit &lt;code&gt;2413864&lt;/code&gt;）。隨後緊接著補建真實的 NES Room 49 與 Room 50 佈局（commit &lt;code&gt;69595aa&lt;/code&gt;）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;跨 agent 獨立 code review&lt;/strong&gt;：在主體與最終關卡補齊後，引入另一個 agent（OpenCode）做獨立審查，在 shaders、關卡刷怪、預載魔法與 divergence ledger 裡抓出並修掉多處細微落差（commit &lt;code&gt;6fdb90b&lt;/code&gt;）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Phase 4（Integrated Level Editor &amp;amp; Persistence）&lt;/strong&gt;：完整移植 &lt;code&gt;LevelEdit&lt;/code&gt; 與全部 10 種編輯子模式（地形、背景、超前景、物件、刷怪點、鑰匙、門、魔法、鏡頭與格磚選擇），並為 &lt;code&gt;localStorage&lt;/code&gt; 加上原子封裝格式、配額寫入失敗保護與 JSON 匯入匯出。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Phase 5（Full Parity Review &amp;amp; Delivery）&lt;/strong&gt;：完成 60 / 60 檔案覆蓋率總稽核、擴充多組長程 Dana / Wallhugger 的 C# 比對、驗證 4 支原版對應的 GLSL ES 3.0 著色器像素數學、串好 GitHub Actions 三瀏覽器 CI，並驗證子目錄靜態部署（&lt;code&gt;base: &#39;./&#39;&lt;/code&gt;）、分頁失焦暫停與 WebGL context loss 偵測及重載提示。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/li&gt;
+&lt;/ol&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/03-classic-room50-solomons-key.png&#34; alt=&#34;補建還原的經典最終關 Classic Room 50（Solomon&amp;#39;s Key）實機遊玩畫面&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 3：補建還原的 NES Classic Room 50（所羅門之鑰最終關），完整呈現石像鬼、鬼魂、火焰、寶石與最終鑰匙&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h2 id=&#34;關鍵技術細節與踩坑紀錄&#34;&gt;關鍵技術細節與踩坑紀錄&lt;/h2&gt;
+&lt;p&gt;真正讓這款遊戲「玩起來就是小時候那一款」的，往往藏在引擎邊界與語言細節裡。下面挑五個最有代表性的工程設計與踩坑點來聊。&lt;/p&gt;
+&lt;h3 id=&#34;嚴格的三層解耦架構讓遊戲邏輯在-nodejs-裡無頭執行&#34;&gt;嚴格的三層解耦架構：讓遊戲邏輯在 Node.js 裡無頭執行&lt;/h3&gt;
+&lt;p&gt;如果要把上百個遊戲邏輯測試跑得又快又穩，遊戲核心絕對不能跟瀏覽器 DOM 或 WebGL 綁死。因此 &lt;code&gt;web/src/&lt;/code&gt; 從第一天就強制切分成三層，透過 &lt;code&gt;Program.ts&lt;/code&gt; 作為唯一的 composition root 把平台介面注入進去：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;遊戲邏輯直譯層&lt;/strong&gt;（&lt;code&gt;web/src/&lt;/code&gt;、&lt;code&gt;Modes/&lt;/code&gt;、&lt;code&gt;Objects/&lt;/code&gt;、&lt;code&gt;Editor/&lt;/code&gt;）：保留原始 &lt;code&gt;Game ➔ World ➔ Level ➔ GameObject&lt;/code&gt; 階層、&lt;code&gt;Init()&lt;/code&gt; / &lt;code&gt;Update()&lt;/code&gt; / &lt;code&gt;Render()&lt;/code&gt; 生命週期與 PascalCase 命名，讓 C# 與 TypeScript 可以近乎一對一並排對照。這一層嚴禁直接碰觸 DOM、WebGL、Web Audio 或 &lt;code&gt;localStorage&lt;/code&gt;。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;MonoGame / .NET 相容層&lt;/strong&gt;（&lt;code&gt;web/src/compat/&lt;/code&gt;）：只實作 SKX 實際用到的最小子集（幾何值型別、&lt;code&gt;Numeric&lt;/code&gt;、&lt;code&gt;SpriteBatch&lt;/code&gt; 門面、輸入快照、音效狀態機），完全不依賴瀏覽器 API，確保整個遊戲狀態機可以直接在 Node.js 裡跑無頭模擬。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;瀏覽器平台適配與著色器層&lt;/strong&gt;（&lt;code&gt;web/src/platform/&lt;/code&gt;、&lt;code&gt;web/src/shaders/&lt;/code&gt;）：用原生瀏覽器 API 實作繪圖、音訊、輸入、固定步長計時與存檔，並承擔各種瀏覽器獨有的邊界狀況（例如音訊手勢解鎖與 WebGL context loss 偵測及重載提示）。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/architecture.svg&#34; alt=&#34;SKX Web Port 三層解耦與資產管線架構圖&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 4：從上游 C# / MonoGame 原始碼與資產管線到瀏覽器三層解耦執行期的完整架構&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h3 id=&#34;魔鬼藏在-c-與-javascript-的數值與時序差異裡&#34;&gt;魔鬼藏在 C# 與 JavaScript 的數值與時序差異裡&lt;/h3&gt;
+&lt;p&gt;把 C# 動作遊戲搬到 JavaScript，最可怕的不是語法不同，而是「看起來一樣的運算子，在邊界值差那麼一點點，幾百幀之後整張地圖就完全走樣」。這幾個細節主要收斂在 &lt;code&gt;web/src/compat/Numeric.ts&lt;/code&gt;、&lt;code&gt;web/src/compat/Framework.ts&lt;/code&gt;、&lt;code&gt;web/src/List.ts&lt;/code&gt; 與 &lt;code&gt;web/src/platform/FixedStep.ts&lt;/code&gt; 裡。&lt;/p&gt;
+&lt;h4 id=&#34;625-hz-固定步長而不是常見的-60-hz&#34;&gt;62.5 Hz 固定步長，而不是常見的 60 Hz&lt;/h4&gt;
+&lt;p&gt;翻開原版 C# 程式碼會發現，SKX 將 MonoGame 的 &lt;code&gt;TargetElapsedTime&lt;/code&gt; 設為 &lt;code&gt;16ms&lt;/code&gt;，換算下來其實是 &lt;strong&gt;62.5 Hz&lt;/strong&gt;，而不是直覺以為的 60 Hz。為了讓遊戲在 60 Hz、120 Hz 或 144 Hz 螢幕上跑出一致的節奏，&lt;code&gt;FixedStep&lt;/code&gt; 用時間累加器驅動固定 16 ms 步進，同時把單幀補幀上限封頂在 8 個 tick；當瀏覽器分頁被隱藏或視窗失焦時，則由 &lt;code&gt;Program.ts&lt;/code&gt; 暫停音訊、釋放按鍵狀態並呼叫 &lt;code&gt;Reset()&lt;/code&gt;，避免切回分頁時發生瞬間補幀爆衝。&lt;/p&gt;
+&lt;p&gt;以下為 &lt;code&gt;web/src/platform/FixedStep.ts&lt;/code&gt; 原文摘錄：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-ts&#34; data-lang=&#34;ts&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;// 來源：web/src/platform/FixedStep.ts
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;/** Browser adaptation: suspend without catch-up, cap active-frame catch-up at 8 ticks. */&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;export&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;class&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;FixedStep&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;static&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;readonly&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;StepMilliseconds&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;16&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;private&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;|&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;null&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;null&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;private&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;accumulator&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#a6e22e&#34;&gt;Advance&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;timestamp&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;update&lt;/span&gt;&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; () &lt;span style=&#34;color:#f92672&#34;&gt;=&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;void&lt;/span&gt;)&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;null&lt;/span&gt;) { &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;timestamp&lt;/span&gt;; &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;; }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;elapsed&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; Math.&lt;span style=&#34;color:#a6e22e&#34;&gt;max&lt;/span&gt;(&lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;timestamp&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;timestamp&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;accumulator&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;+=&lt;/span&gt; Math.&lt;span style=&#34;color:#a6e22e&#34;&gt;min&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;elapsed&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;FixedStep&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;StepMilliseconds&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;*&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;8&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;let&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;ticks&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;while&lt;/span&gt; (&lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;accumulator&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;FixedStep&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;StepMilliseconds&lt;/span&gt;) {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;      &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;accumulator&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;FixedStep&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;StepMilliseconds&lt;/span&gt;; &lt;span style=&#34;color:#a6e22e&#34;&gt;update&lt;/span&gt;(); &lt;span style=&#34;color:#a6e22e&#34;&gt;ticks&lt;/span&gt;&lt;span style=&#34;color:#f92672&#34;&gt;++&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;ticks&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#a6e22e&#34;&gt;Reset&lt;/span&gt;()&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;void&lt;/span&gt; { &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;previous&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;null&lt;/span&gt;; &lt;span style=&#34;color:#66d9ef&#34;&gt;this&lt;/span&gt;.&lt;span style=&#34;color:#a6e22e&#34;&gt;accumulator&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;; }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;h4 id=&#34;bankers-rounding向零截斷除法與無號右移&#34;&gt;Banker&amp;rsquo;s Rounding、向零截斷除法與無號右移&lt;/h4&gt;
+&lt;p&gt;原版 &lt;code&gt;GameObject.Move()&lt;/code&gt; 刻意把座標四捨五入到小數點後兩位，避免浮點誤差越積越大。但 .NET 的 &lt;code&gt;Math.Round(double, digits)&lt;/code&gt; 預設採 &lt;strong&gt;Banker&amp;rsquo;s Rounding&lt;/strong&gt;（四捨六入五成雙，&lt;code&gt;MidpointRounding.ToEven&lt;/code&gt;），在正負數中點上都可能與 JavaScript 的 &lt;code&gt;Math.round()&lt;/code&gt; 結果不同——例如 &lt;code&gt;2.5&lt;/code&gt; 在 JS 會進位成 &lt;code&gt;3&lt;/code&gt;、.NET 會取偶數成 &lt;code&gt;2&lt;/code&gt;，而 &lt;code&gt;-1.5&lt;/code&gt; 在 JS 會變成 &lt;code&gt;-1&lt;/code&gt;、.NET 則會取偶數成 &lt;code&gt;-2&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;除此之外，還有三個一踩就出錯的語言差異：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;整數除法方向&lt;/strong&gt;：C# 的整數 &lt;code&gt;/&lt;/code&gt; 是向零截斷（&lt;code&gt;-7 / 3 === -2&lt;/code&gt;），直接換成 &lt;code&gt;Math.floor&lt;/code&gt; 會在負座標全部偏一格，必須透過 &lt;code&gt;Math.trunc&lt;/code&gt; 封裝為 &lt;code&gt;IntDivide&lt;/code&gt;。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;高位元刷怪遮罩&lt;/strong&gt;：&lt;code&gt;Level.cs&lt;/code&gt; 判斷刷怪時序時寫的是 &lt;code&gt;0x80000000 &amp;gt;&amp;gt; SpawnTick&lt;/code&gt;，到了 JavaScript 必須明確使用無號右移 &lt;code&gt;&amp;gt;&amp;gt;&amp;gt;&lt;/code&gt; 並轉回無號 32 位元 &lt;code&gt;&amp;gt;&amp;gt;&amp;gt; 0&lt;/code&gt;，否則第 31 位會被當成負號做算術右移。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Struct 值語意與延遲清單&lt;/strong&gt;：C# 的 &lt;code&gt;Point&lt;/code&gt;、&lt;code&gt;Rectangle&lt;/code&gt;、&lt;code&gt;Vector2&lt;/code&gt; 是值型別（struct），移植到 &lt;code&gt;web/src/compat/Framework.ts&lt;/code&gt; 後以顯式 &lt;code&gt;.Copy()&lt;/code&gt; 防止意外共改；同時在 &lt;code&gt;web/src/List.ts&lt;/code&gt; 保留 &lt;code&gt;SafeList&lt;/code&gt; 的延遲增刪語意，確保每幀物件更新順序不會因為迴圈中途新增或移除敵人而亂掉。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;以下節錄自 &lt;code&gt;web/src/compat/Numeric.ts&lt;/code&gt;（省略部分輔助函式與 &lt;code&gt;Random&lt;/code&gt; 類別）：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-ts&#34; data-lang=&#34;ts&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;// 來源：web/src/compat/Numeric.ts（節錄）
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;export&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;function&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;IntDivide&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;left&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;right&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;)&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#a6e22e&#34;&gt;right&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;) &lt;span style=&#34;color:#66d9ef&#34;&gt;throw&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;new&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;RangeError&lt;/span&gt;(&lt;span style=&#34;color:#e6db74&#34;&gt;&amp;#39;Integer division by zero&amp;#39;&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#a6e22e&#34;&gt;left&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt;&lt;span style=&#34;color:#ae81ff&#34;&gt;2147483648&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;amp;&amp;amp;&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;right&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt;&lt;span style=&#34;color:#ae81ff&#34;&gt;1&lt;/span&gt;) &lt;span style=&#34;color:#66d9ef&#34;&gt;throw&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;new&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;RangeError&lt;/span&gt;(&lt;span style=&#34;color:#e6db74&#34;&gt;&amp;#39;Int32 division overflow&amp;#39;&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;TruncateInt&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;left&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;/&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;right&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;/** .NET Math.Round(double, digits), default MidpointRounding.ToEven.
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt; * No epsilon: values near a midpoint are not the midpoint.
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt; */&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;export&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;function&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;Round&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;digits&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;)&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#f92672&#34;&gt;!&lt;/span&gt;Number.&lt;span style=&#34;color:#a6e22e&#34;&gt;isInteger&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;digits&lt;/span&gt;) &lt;span style=&#34;color:#f92672&#34;&gt;||&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;digits&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;lt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;||&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;digits&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;15&lt;/span&gt;)
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;throw&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;new&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;RangeError&lt;/span&gt;(&lt;span style=&#34;color:#e6db74&#34;&gt;&amp;#39;digits must be an integer from 0 to 15&amp;#39;&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#f92672&#34;&gt;!&lt;/span&gt;Number.isFinite(&lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt;) &lt;span style=&#34;color:#f92672&#34;&gt;||&lt;/span&gt; Math.&lt;span style=&#34;color:#a6e22e&#34;&gt;abs&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt;) &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;1e16&lt;/span&gt;) &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;power&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;10&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;**&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;digits&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;scaled&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;*&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;power&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;lower&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; Math.&lt;span style=&#34;color:#a6e22e&#34;&gt;floor&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;scaled&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;fraction&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;scaled&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;lower&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;rounded&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;fraction&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;lt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0.5&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;?&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;lower&lt;/span&gt; : &lt;span style=&#34;color:#66d9ef&#34;&gt;fraction&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0.5&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;?&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;lower&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;+&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;1&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    : &lt;span style=&#34;color:#66d9ef&#34;&gt;lower&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;%&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;2&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;?&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;lower&lt;/span&gt; : &lt;span style=&#34;color:#66d9ef&#34;&gt;lower&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;+&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;1&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;const&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;result&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;rounded&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;/&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;power&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;result&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;===&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;amp;&amp;amp;&lt;/span&gt; (&lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;lt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;||&lt;/span&gt; Object.&lt;span style=&#34;color:#66d9ef&#34;&gt;is&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;value&lt;/span&gt;, &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt;&lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;)) &lt;span style=&#34;color:#f92672&#34;&gt;?&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;-&lt;/span&gt;&lt;span style=&#34;color:#a6e22e&#34;&gt;0&lt;/span&gt; : &lt;span style=&#34;color:#66d9ef&#34;&gt;result&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;export&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;function&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;SpawnBit&lt;/span&gt;(&lt;span style=&#34;color:#a6e22e&#34;&gt;phase&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;, &lt;span style=&#34;color:#a6e22e&#34;&gt;tick&lt;/span&gt;: &lt;span style=&#34;color:#66d9ef&#34;&gt;number&lt;/span&gt;)&lt;span style=&#34;color:#f92672&#34;&gt;:&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;boolean&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; ((&lt;span style=&#34;color:#a6e22e&#34;&gt;phase&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;amp;&lt;/span&gt; (&lt;span style=&#34;color:#ae81ff&#34;&gt;0x80000000&lt;/span&gt; &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&amp;gt;&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;tick&lt;/span&gt;)) &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&amp;gt;&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;) &lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;h3 id=&#34;不依賴-xnb-的可重現資產管線&#34;&gt;不依賴 XNB 的可重現資產管線&lt;/h3&gt;
+&lt;p&gt;MonoGame 桌面版在建置時會把圖片、音效與著色器編譯成專有的 &lt;code&gt;.xnb&lt;/code&gt; 格式。與其硬去解析 XNB 二進位檔，這次乾脆寫了一支獨立的 &lt;code&gt;web/scripts/prepare-assets.mjs&lt;/code&gt; 直接讀上游的 &lt;code&gt;Content/Content.mgcb&lt;/code&gt; 資產清單：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;自寫 24-bit BMP 解碼器與 PNG 編碼器，把原版精靈圖的洋紅透明色（&lt;code&gt;#FF00FF&lt;/code&gt; ColorKey）直接去背，轉成瀏覽器原生的透明 PNG。&lt;/li&gt;
+&lt;li&gt;無損複製 &lt;code&gt;Content/cspace.bndl&lt;/code&gt;（328 個關卡與 3 段 Demo）以及 46 個 OGG / WAV 音效檔，並輸出帶有 SHA-256 雜湊值的 &lt;code&gt;manifest.json&lt;/code&gt; 供建置追溯（執行期並未直接讀取該清單）。&lt;/li&gt;
+&lt;li&gt;搭配 &lt;code&gt;web/scripts/translate-tables.mjs&lt;/code&gt;，把 C# 端定義的枚舉與全部 111 組動畫表同步轉出，降低人工抄表的出錯機會。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/06-anim-test-grid.png&#34; alt=&#34;SKX 動畫診斷模式（AnimTest），展示全部 111 組原版精靈動畫&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 5：內建的 AnimTest 診斷畫面，一次檢視經過洋紅去背管線與資料表翻譯後的 111 組精靈動畫&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h3 id=&#34;directx-hlsl-轉-glsl-es-30-與像素完美渲染&#34;&gt;DirectX HLSL 轉 GLSL ES 3.0 與像素完美渲染&lt;/h3&gt;
+&lt;p&gt;SKX 的原生畫面輸出為標準 NES 規格的 &lt;strong&gt;256×240&lt;/strong&gt;（上方 32px HUD + 下方 256×208 遊戲視口）。實際繪製分兩步進行：&lt;code&gt;World.Render()&lt;/code&gt; 先將整個關卡世界畫到依關卡尺寸配置的離屏 WebGL2 RenderTarget &lt;code&gt;World.Surface&lt;/code&gt;（例如 Classic 房間為 17×14 格、即 272×224）；接著 &lt;code&gt;Game.Draw()&lt;/code&gt; 再把 &lt;code&gt;256×208&lt;/code&gt; 的鏡頭區域以 1:1 貼到 &lt;code&gt;256×240&lt;/code&gt; 畫布的 &lt;code&gt;(0, 32)&lt;/code&gt; 位置並套用全畫面濾鏡，最後獨立繪製頂部 32px HUD。至於像素完美的整數倍放大，則靠 WebGL 材質的 &lt;code&gt;gl.NEAREST&lt;/code&gt; 取樣，搭配 &lt;code&gt;Program.ts&lt;/code&gt; 計算的整數倍 CSS 畫布尺寸與 &lt;code&gt;style.css&lt;/code&gt; 的 &lt;code&gt;image-rendering: pixelated&lt;/code&gt; 達成，確保每個像素邊緣都銳利不糊。&lt;/p&gt;
+&lt;p&gt;原版遊戲在 &lt;code&gt;Content/&lt;/code&gt; 底下帶了 4 支 DirectX HLSL 像素著色器（&lt;code&gt;pausefx.fx&lt;/code&gt;、&lt;code&gt;timeover.fx&lt;/code&gt;、&lt;code&gt;swap.fx&lt;/code&gt;、&lt;code&gt;vapour.fx&lt;/code&gt;）。Web 移植版在執行期由 &lt;code&gt;WebGLGraphics.ts&lt;/code&gt; 編譯單一著色器程式（&lt;code&gt;VertexShader&lt;/code&gt; + &lt;code&gt;CompositeFragmentShader&lt;/code&gt;，在 &lt;code&gt;composite.frag.glsl&lt;/code&gt; 裡依 &lt;code&gt;effectKind&lt;/code&gt; &lt;code&gt;0..4&lt;/code&gt; 切換 None / Pause / TimeOver / Swap / Vapour）；同時在 &lt;code&gt;web/src/shaders/&lt;/code&gt; 保留了與原版一一對應的四支獨立 &lt;code&gt;.glsl&lt;/code&gt; 檔案，交由 &lt;code&gt;effects.test.ts&lt;/code&gt; 核對與測試像素數學：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;pausefx.frag.glsl&lt;/code&gt;：暫停時的去飽和濾鏡，使用 NTSC 亮度權重 &lt;code&gt;dot(color.rgb, vec3(0.3, 0.59, 0.11))&lt;/code&gt;。&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;timeover.frag.glsl&lt;/code&gt;：時間快到時的警示濾鏡，使用等權亮度 &lt;code&gt;dot(color.rgb, vec3(0.4, 0.4, 0.4))&lt;/code&gt;。&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;swap.frag.glsl&lt;/code&gt;：16 色調色盤置換（考量浮點精度，shader 內採單通道容差 &lt;code&gt;abs(...) &amp;lt; 0.002&lt;/code&gt;，與原版 &lt;code&gt;Content/swap.fx&lt;/code&gt; 的精確分量相等略有調整；而 &lt;code&gt;*&lt;/code&gt; 前綴批次移除邏輯則實作在 &lt;code&gt;web/src/Swap.ts&lt;/code&gt; 的 &lt;code&gt;Remove()&lt;/code&gt; 中）。&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;vapour.frag.glsl&lt;/code&gt;：背景透視 3D 格線與正弦波特效。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;以 &lt;code&gt;web/src/shaders/pausefx.frag.glsl&lt;/code&gt; 為例（原文摘錄）：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-glsl&#34; data-lang=&#34;glsl&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;// 來源：web/src/shaders/pausefx.frag.glsl&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;#version 300 es&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;precision&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;highp&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;float&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;uniform&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;sampler2D&lt;/span&gt; image;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;uniform&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;vec4&lt;/span&gt; tint;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;uniform&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;float&lt;/span&gt; colourAmount;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;in&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;vec2&lt;/span&gt; uv;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;out&lt;/span&gt; &lt;span style=&#34;color:#66d9ef&#34;&gt;vec4&lt;/span&gt; outputColor;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;void&lt;/span&gt; main() {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;vec4&lt;/span&gt; color &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; texture(image, uv);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  &lt;span style=&#34;color:#66d9ef&#34;&gt;float&lt;/span&gt; grey &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; dot(color.rgb, &lt;span style=&#34;color:#66d9ef&#34;&gt;vec3&lt;/span&gt;(&lt;span style=&#34;color:#ae81ff&#34;&gt;0.3&lt;/span&gt;, &lt;span style=&#34;color:#ae81ff&#34;&gt;0.59&lt;/span&gt;, &lt;span style=&#34;color:#ae81ff&#34;&gt;0.11&lt;/span&gt;));
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  color.rgb &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; mix(&lt;span style=&#34;color:#66d9ef&#34;&gt;vec3&lt;/span&gt;(grey), color.rgb, colourAmount);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  outputColor &lt;span style=&#34;color:#f92672&#34;&gt;=&lt;/span&gt; color &lt;span style=&#34;color:#f92672&#34;&gt;*&lt;/span&gt; tint;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;h3 id=&#34;連同關卡編輯器與除錯疊層一起搬進瀏覽器&#34;&gt;連同關卡編輯器與除錯疊層一起搬進瀏覽器&lt;/h3&gt;
+&lt;p&gt;既然目標是完整移植，原版 SKX 相當實用的診斷檢視與關卡編輯器當然也不能漏掉。現在打開瀏覽器不只可以從頭破關，還能進房間預覽按 &lt;code&gt;H&lt;/code&gt; 顯示隱藏道具、按 &lt;code&gt;O&lt;/code&gt; 顯示敵人與刷怪點疊層，或是直接切進內建的 &lt;code&gt;LevelEdit&lt;/code&gt;（完整包含 10 種編輯子模式），改完關卡存進 &lt;code&gt;localStorage&lt;/code&gt;，甚至透過 JSON 匯入匯出把自製關卡分享給朋友。&lt;/p&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/04-room-preview-overlay.png&#34; alt=&#34;Classic Room 13 房間預覽與除錯疊層畫面，深綠色磚牆上同時顯示兩個紅色刷怪點標記與三個黃色問號隱藏道具&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 6：Classic Room 13 的房間預覽模式（Room Preview），開啟 H 與 O 疊層後可直接檢視隱藏道具（黃色問號）與敵人刷怪點&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/05-level-editor.png&#34; alt=&#34;瀏覽器中執行的 SKX 內建關卡編輯器，在 Classic Room 49（救公主）以 MODE: OBJECTS 選取心形磚陣中央的公主並顯示物件屬性列&#34; width=&#34;768&#34; height=&#34;720&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 7：在補建的 Classic Room 49（救公主）中開啟內建關卡編輯器（MODE: OBJECTS），選取物件後頂部會即時顯示類型、方向、速度與旗標屬性&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h2 id=&#34;以-net-8-當作活體黃金標準的跨語言驗證閉環&#34;&gt;以 .NET 8 當作活體黃金標準的跨語言驗證閉環&lt;/h2&gt;
+&lt;p&gt;回頭看這整個移植過程，我覺得最值得分享給其他想用 AI agent 做大型搬遷工程的經驗，就是這套 &lt;strong&gt;C# Reference Parity&lt;/strong&gt; 驗證閉環。&lt;/p&gt;
+&lt;p&gt;AI agent 在大規模翻譯程式碼時，很容易寫出「單看邏輯很有道理、單元測試也全過，但其實偷偷偏離原版行為」的實作。與其靠人眼逐行 review 兩萬行程式碼，不如直接把原版 .NET 8 程式碼接進測試管線，當成活體黃金標準：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;黃金快照與來源雜湊鎖定&lt;/strong&gt;：先透過 &lt;code&gt;web/scripts/reference.mjs&lt;/code&gt;（&lt;code&gt;npm run reference:generate&lt;/code&gt;）編譯並執行原始 C# 程式碼，產出涵蓋 &lt;strong&gt;38 個區塊&lt;/strong&gt; 的參考快照 &lt;code&gt;validation/fixtures/core.json&lt;/code&gt;——裡頭包含合計 &lt;strong&gt;800 tick 的 Dana 軌跡&lt;/strong&gt;（2 組角色模式 × 400 tick）、合計 &lt;strong&gt;1,200 tick 的 Wallhugger 沿牆巡邏軌跡&lt;/strong&gt;（2 種方向 × 3 種狀態 × 200 tick），以及數值邊界、負座標碰撞、動畫回呼與 RNG 呼叫順序。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;.NET 8 即時 provenance 驗證&lt;/strong&gt;：每次執行 &lt;code&gt;web/scripts/verify-reference.mjs&lt;/code&gt; 時，會先驗證 61 個來源檔案（60 個 &lt;code&gt;.cs&lt;/code&gt; 與 &lt;code&gt;SKX.csproj&lt;/code&gt;）及驗證樣板 &lt;code&gt;Program.cs.in&lt;/code&gt; 的 SHA-256（正規化 &lt;code&gt;\r\n&lt;/code&gt; ➔ &lt;code&gt;\n&lt;/code&gt;）；若環境裝有 .NET SDK（CI 固定安裝 .NET 8.0.x），更會在暫存目錄即時編譯重跑 harness，逐一比對全部 38 個區塊是否與已提交的 &lt;code&gt;core.json&lt;/code&gt; 一致。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;200 個 Node.js 無頭測試&lt;/strong&gt;：拆分自 56 個 unit、12 個 contracts、103 個 integration 與 29 個 parity 測試。其中 29 個 parity 測試負責把 TypeScript 模擬器輸出與 &lt;code&gt;core.json&lt;/code&gt; 逐 tick 比對；integration 測試則涵蓋全部 328 個關卡佈局稽核（&lt;code&gt;layout_audit.test.ts&lt;/code&gt;）、關卡編輯器存檔往返（&lt;code&gt;editor.test.ts&lt;/code&gt;），以及驗證 divergence ledger 結構與參考位置的檢查（&lt;code&gt;reachability.test.ts&lt;/code&gt;）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;81 個 Playwright 跨瀏覽器實測與 CI 守門&lt;/strong&gt;：27 項瀏覽器測試（&lt;code&gt;smoke&lt;/code&gt; 4 + &lt;code&gt;playable&lt;/code&gt; 10 + &lt;code&gt;preview&lt;/code&gt; 7 + &lt;code&gt;deployment&lt;/code&gt; 6）在 Chromium、Firefox 與 WebKit 上各跑一輪，實測鍵盤操作、模擬 Gamepad API 事件與選單導覽、WebGL2 像素與著色器輸出、瀏覽器存檔重載與子目錄靜態部署；最後全部串進 &lt;code&gt;.github/workflows/web.yml&lt;/code&gt;，每次 push 或 PR 自動把關。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-25-solomons-key-skx-web-port/parity-pipeline.svg&#34; alt=&#34;跨語言 C# Parity 驗證與自動化 CI 閉環流程圖&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 8：從 61 個 C# / 專案檔 SHA-256 鎖定、.NET 8 即時重跑比對、200 個無頭測試到三瀏覽器 Playwright CI 的驗證閉環&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h3 id=&#34;公開透明的-divergence-ledger順便修掉原版陳年-bug&#34;&gt;公開透明的 divergence ledger，順便修掉原版陳年 bug&lt;/h3&gt;
+&lt;p&gt;不是所有行為都需要或應該 100% 跟桌面版一模一樣——瀏覽器沒有本地檔案系統、音訊需要使用者手勢解鎖、著色器必須從 HLSL 轉為 GLSL ES 3.0。我們在 &lt;code&gt;web/validation/coverage.json&lt;/code&gt; 裡維護了一份明確的 &lt;strong&gt;divergence ledger&lt;/strong&gt;（共 10 項，&lt;code&gt;DIV-001&lt;/code&gt;～&lt;code&gt;DIV-010&lt;/code&gt;），把每一處刻意與原版不同的設計理由白紙黑字記下來。&lt;/p&gt;
+&lt;p&gt;有趣的是，靠著這套高密度的跨語言對齊，我們甚至還抓出了原版 C# 程式碼裡藏著的陳年 bug——例如編號 &lt;code&gt;DIV-001&lt;/code&gt;：在原版 &lt;code&gt;Objects/GameObject.cs:90&lt;/code&gt; 的 &lt;code&gt;EffectivePosition&lt;/code&gt; 屬性裡，原本寫著 &lt;code&gt;if (Position.Y &amp;gt; 32 &amp;amp;&amp;amp; Position.Y &amp;lt; World.WorldWidth - 32) p.Y = Position.Y;&lt;/code&gt;，誤把 Y 軸上界算成了 &lt;code&gt;World.WorldWidth&lt;/code&gt; 而非 &lt;code&gt;WorldHeight&lt;/code&gt;（順帶一提，&lt;code&gt;coverage.json&lt;/code&gt; 裡的文字備註當時誤記成了第 89 行，實際缺陷在緊鄰的第 90 行）。在 TypeScript 移植版（&lt;code&gt;web/src/Objects/GameObject.ts:107&lt;/code&gt;）裡我們明確將它修正為 &lt;code&gt;WorldHeight&lt;/code&gt; 並納入 divergence ledger，既不偷偷改動行為，也讓後人一眼就能看懂為什麼這裡跟原版不同。&lt;/p&gt;
+&lt;h2 id=&#34;結語當-ai-agent-補齊最後一塊拼圖&#34;&gt;結語：當 AI agent 補齊最後一塊拼圖&lt;/h2&gt;
+&lt;p&gt;小時候盯著電視螢幕玩紅白機《所羅門之鑰》的時候，大概怎麼也想不到，幾十年後我會在自己的電腦上，跟 AI coding agent 一起把整套重製版引擎拆解、直譯、寫好 281 個自動化測試，最後在瀏覽器裡打開熟悉的標題畫面、跳進一座座磚塊房間，插上手把就能直接重溫第 1 關一路打到第 50 關。&lt;/p&gt;
+&lt;p&gt;這趟實驗也再次讓我對 AI 輔助開發有了更務實的體會：&lt;strong&gt;AI agent 最怕的不是程式碼規模大，而是沒有客觀可驗證的收斂目標。&lt;/strong&gt; 當我們願意花點心思先寫好架構分層規則、建立能直接跑原版 .NET 當標準答案的自動化比對管線，再讓不同 agent 互相做 code review，原本靠業餘時間遙不可及的夢想專案，真的可以在幾天內紮實落地。&lt;/p&gt;
+&lt;p&gt;如果你對這套瀏覽器移植版的原始碼、驗證腳本或架構藍圖有興趣，完整專案都放在 GitHub 上的 &lt;a href=&#34;https://github.com/p47t/SKX&#34;&gt;&lt;code&gt;p47t/SKX&lt;/code&gt;&lt;/a&gt;（Web 移植版位於 &lt;code&gt;web/&lt;/code&gt; 目錄），歡迎自行 clone 下來跑跑看，也別忘了向最初打造 C# / MonoGame 重製版的上游專案 &lt;a href=&#34;https://github.com/nillkitty/SKX&#34;&gt;&lt;code&gt;nillkitty/SKX&lt;/code&gt;&lt;/a&gt; 致敬。&lt;/p&gt;
+</description>
+    </item>
+    
+  </channel>
+</rss>

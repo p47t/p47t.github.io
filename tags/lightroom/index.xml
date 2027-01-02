@@ -1,0 +1,212 @@
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Simply Patrick </title>
+    <link>https://blog.simplypatrick.com/tags/lightroom/</link>
+    <author>Patrick Tsai</author>
+    <rights>Copyright (c) 2003 - 2016, Patrick Tsai; all rights reserved.</rights>
+    <updated>2026-12-23 00:00:00 -0800 -0800</updated>
+    
+    <item>
+      <title>追蹤 Lightroom Classic 匯出卡死的除錯實錄</title>
+      <link>https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/</link>
+      <pubDate>Wed, 23 Dec 2026 00:00:00 -0800</pubDate>
+      <author>Patrick Tsai</author>
+      <guid>https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/</guid>
+      <description>
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/featured.jpg&#34; alt=&#34;Lightroom Classic 匯出卡死除錯特色插圖：六張發光照片停在橘紅色能量閘門前，透過發光橘線連向停住的金色滑桿，上方以青色光束照出隱藏的優先權阻斷關聯&#34; width=&#34;1344&#34; height=&#34;756&#34; decoding=&#34;async&#34; fetchpriority=&#34;high&#34; class=&#34;img-responsive post-image&#34;&gt;
+&lt;p&gt;前陣子在 Windows 11 上用 Adobe Lightroom Classic 16.0 匯出照片時，遇到一個頗詭異的狀況：匯出進度條直接停在原地一動也不動，就算再觸發好幾次匯出，也只是把新的工作排進佇列裡一起發呆。&lt;/p&gt;
+&lt;p&gt;怪的是，Lightroom Classic 的介面完全沒當機——切換分頁、點開選單、捲動縮圖全都順暢得很。遇到這種事，大部分人的直覺大概是把軟體關掉重開就完事了；但我當下反而有點好奇：一個 UI 反應靈敏、完全沒凍結的程式，到底是怎麼把所有匯出任務安安靜靜地卡死的？&lt;/p&gt;
+&lt;p&gt;與其直接殺掉行程讓現場煙消雲散，不如趁它還活著，在不中斷目前工作階段的前提下把它拆開來看個明白。整趟追查走下來，中間差點被一條看起來很有說服力的記憶體警告誤導，繞過標準死鎖偵測的盲區，一路摸進 163 MB 的 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 裡，最後找到一個只要切回 Develop 模組隨便拉一下滑桿、不用重開軟體就能馬上解除卡死的方法。&lt;/p&gt;
+&lt;div class=&#34;markdown-alert markdown-alert-note&#34;&gt;
+  &lt;div class=&#34;markdown-alert-title&#34;&gt;&lt;i class=&#34;fa fa-info-circle&#34;&gt;&lt;/i&gt;&lt;span&gt;&amp;nbsp;Note&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div class=&#34;markdown-alert-content&#34;&gt;&lt;p&gt;先坦白一下：後面除錯過程裡寫的「我」，其實是指我的 AI agent。實際動手跑 PowerShell、寫 Python stack walker、反組譯 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 並核對活體記憶體的都是它，我負責遇到卡死、交辦現場，以及最後切回 Develop 模組拉一下滑桿。&lt;/p&gt;&lt;/div&gt;
+&lt;/div&gt;&lt;h2 id=&#34;現場環境與第一輪排除&#34;&gt;現場環境與第一輪排除&lt;/h2&gt;
+&lt;p&gt;先記錄一下案發時的軟硬體環境，方便對照後面出現的版本偏移與外掛行為：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;應用程式&lt;/strong&gt;：Adobe Lightroom Classic &lt;code&gt;16.0 [202611041403-7ac14c66]&lt;/code&gt;，內建 Camera Raw &lt;code&gt;19.0 [2790]&lt;/code&gt;&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;作業系統與硬體&lt;/strong&gt;：Windows 11 x64、32 GB RAM、NVIDIA RTX 4070 SUPER（12 GB VRAM）&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;已安裝外掛&lt;/strong&gt;：Immich、Lightroom MCP、TourBox（&lt;code&gt;Tourbox.lrplugin&lt;/code&gt;）&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;第一時間先不猜原因，直接用 PowerShell（&lt;code&gt;Get-Process&lt;/code&gt;、&lt;code&gt;Win32_Process&lt;/code&gt; 與 Win32 視窗列舉搭配 &lt;code&gt;IsHungAppWindow&lt;/code&gt;）對執行中的 &lt;code&gt;Lightroom.exe&lt;/code&gt;（PID &lt;code&gt;67864&lt;/code&gt;）做一次快速體檢：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;視窗回應狀態&lt;/strong&gt;：主視窗 &lt;code&gt;AgWinMainFrame&lt;/code&gt; 回報 &lt;code&gt;Responding = True&lt;/code&gt;、&lt;code&gt;Hung = False&lt;/code&gt;，訊息迴圈正常運轉。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;CPU 與磁碟活動&lt;/strong&gt;：在 2 秒取樣區間內，CPU 消耗時間差為 &lt;code&gt;0.000s&lt;/code&gt;（0% CPU），行程內當時共有 203 條執行緒與 4,590 個 handle，磁碟 I/O 幾乎靜止（約 24 KB 讀取、約 21 KB 寫入）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;外部相依與系統紀錄&lt;/strong&gt;：子行程只有處於閒置狀態的 &lt;code&gt;dynamiclinkmanager.exe&lt;/code&gt;；TCP socket 清單中沒有卡住的遠端上傳或匯出連線；Windows 事件檢視器裡也沒有 GPU TDR（顯示卡驅動重設）或應用程式無回應紀錄。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;這一輪排除掉四種常見嫌疑：不是 UI 凍結、不是 CPU busy spin、不是 GPU 驅動當機，也不是網路連線卡住。整個匯出管線顯然是安安靜靜地停在某個被動等待（passive wait）裡。&lt;/p&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/investigation-roadmap.svg&#34; alt=&#34;Lightroom Classic 匯出卡死除錯推演路徑圖&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 1：從行程排除、日誌分析、非侵入式 minidump 到 CameraRaw.dll 逆向與不重開解法的完整除錯路徑&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h2 id=&#34;日誌裡的誤導線索與關鍵時間線&#34;&gt;日誌裡的誤導線索與關鍵時間線&lt;/h2&gt;
+&lt;p&gt;接著翻開 Lightroom 的主控台日誌 &lt;code&gt;%APPDATA%\Adobe\Lightroom\lrc_console.log&lt;/code&gt;，裡頭立刻跳出兩條截然不同的線索。&lt;/p&gt;
+&lt;h3 id=&#34;看似合理的誤導每-15-秒一次的記憶體壓力警報&#34;&gt;看似合理的誤導：每 15 秒一次的記憶體壓力警報&lt;/h3&gt;
+&lt;p&gt;日誌裡塞滿了每 15 秒印一次的警告訊息，從 &lt;code&gt;DevelopModule: Memory pressure at Warning level!!&lt;/code&gt; 一路升溫到 &lt;code&gt;Critical level!!!&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;回頭核對當下的系統記憶體數值，壓力確實不小：&lt;/p&gt;
+&lt;table&gt;
+	&lt;thead&gt;
+			&lt;tr&gt;
+					&lt;th style=&#34;text-align: left&#34;&gt;指標&lt;/th&gt;
+					&lt;th style=&#34;text-align: left&#34;&gt;當時觀測值&lt;/th&gt;
+			&lt;/tr&gt;
+	&lt;/thead&gt;
+	&lt;tbody&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;系統虛擬記憶體提交（commit）&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;57.7 / 61.2 GB&lt;/code&gt;（約 94%，剩餘 &lt;code&gt;3.55 GB&lt;/code&gt;）&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;Lightroom.exe&lt;/code&gt; private bytes&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;12.16 GB&lt;/code&gt;&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;Lightroom.exe&lt;/code&gt; resident working set&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;0.75 GB&lt;/code&gt;&lt;/td&gt;
+			&lt;/tr&gt;
+			&lt;tr&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;GPU VRAM 使用量&lt;/td&gt;
+					&lt;td style=&#34;text-align: left&#34;&gt;&lt;code&gt;9.55 / 12.28 GB&lt;/code&gt;&lt;/td&gt;
+			&lt;/tr&gt;
+	&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;如果只看到這裡，很容易就會把問題怪到記憶體不足或過度換頁（paging）。但把這個假設跟第一輪的量測擺在一起對照，就會發現兜不起來：記憶體吃緊頂多讓程式狂做磁碟換頁、CPU 飆高、動作龜速，甚至直接觸發 OOM 崩潰；它無法解釋為什麼 &lt;code&gt;Lightroom.exe&lt;/code&gt; 處在 0% CPU 且幾乎零磁碟 I/O 的完全靜止狀態。&lt;/p&gt;
+&lt;p&gt;這條每隔 15 秒大喊大叫的 &lt;code&gt;Critical&lt;/code&gt; 警告，其實只是這場除錯裡最像真兇的煙霧彈。&lt;/p&gt;
+&lt;h3 id=&#34;過濾雜訊後的關鍵時間線&#34;&gt;過濾雜訊後的關鍵時間線&lt;/h3&gt;
+&lt;p&gt;把不斷洗版的記憶體警告濾掉之後，日誌裡剩下四行安靜的時間紀錄（以下為節錄整理，&lt;code&gt;#&lt;/code&gt; 後為整理註記）：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;03:05:19.605  Adding CR Tag: Export:Start        # 當時位於 com.adobe.ag.develop
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;03:05:39.335  Module Switched: &amp;#34;com.adobe.ag.develop&amp;#34; to &amp;#34;com.adobe.ag.library&amp;#34;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;03:06:58.225  Adding CR Tag: Export:Start
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;03:07:37.613  Adding CR Tag: Export:Start&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;三次 &lt;code&gt;Export:Start&lt;/code&gt; 後面，沒有任何一條 &lt;code&gt;Export:Complete&lt;/code&gt;。而且值得留意的是，第一次觸發匯出的 20 秒後，畫面就從 Develop 模組（&lt;code&gt;com.adobe.ag.develop&lt;/code&gt;）切到了 Library 模組（&lt;code&gt;com.adobe.ag.library&lt;/code&gt;）。當下還看不出這行模組切換有什麼特別，但它其實已經把最後的答案藏在眼前了。&lt;/p&gt;
+&lt;h2 id=&#34;為什麼標準死鎖偵測什麼都沒抓到&#34;&gt;為什麼標準死鎖偵測什麼都沒抓到&lt;/h2&gt;
+&lt;p&gt;既然行程裡有兩百多條執行緒處在被動等待，下一步最自然的念頭就是查死鎖。Windows 原生提供 Windows Wait Chain Traversal（WCT）API，可以從作業系統層級追蹤執行緒之間誰在等誰。&lt;/p&gt;
+&lt;p&gt;我用 Python &lt;code&gt;ctypes&lt;/code&gt; 呼叫 &lt;code&gt;advapi32.dll&lt;/code&gt; 的 &lt;code&gt;OpenThreadWaitChainSession&lt;/code&gt; 與 &lt;code&gt;GetThreadWaitChain&lt;/code&gt;，掃遍 &lt;code&gt;Lightroom.exe&lt;/code&gt; 當時全部 203 條執行緒，結果卻非常乾脆：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;Non-trivial wait chains: 0&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;一條有意義的等待鏈都沒有。&lt;/p&gt;
+&lt;p&gt;這並不代表沒有卡住，而是把問題範圍大幅縮小了。WCT 能追蹤的是作業系統認得的同步原語與等待關係，例如 &lt;code&gt;CRITICAL_SECTION&lt;/code&gt;、&lt;code&gt;Mutex&lt;/code&gt;、&lt;code&gt;SendMessage&lt;/code&gt;、ALPC 與 COM；如果阻塞發生在應用程式自己於使用者空間（user space）實作的同步原語，或是執行緒單純在等一個無名的核心 &lt;code&gt;Event&lt;/code&gt; 或 &lt;code&gt;Semaphore&lt;/code&gt;，作業系統根本無從得知「應該由哪一條執行緒負責喚醒它」，WCT 自然只能回報一片祥和。&lt;/p&gt;
+&lt;h2 id=&#34;非侵入式-minidump-與混合-stack-walking&#34;&gt;非侵入式 Minidump 與混合 Stack Walking&lt;/h2&gt;
+&lt;p&gt;既然 WCT 看不到 user-space 的等待關係，就必須直接看每一條執行緒的呼叫堆疊（call stack）。&lt;/p&gt;
+&lt;p&gt;不過我並不想直接拿 live debugger 附掛上去——在記憶體已經吃緊的狀態下附掛除錯器，一旦操作不慎就可能把整個 Lightroom 視窗凍結甚至搞掛，現場也沒了。比較穩妥的做法，是走非侵入式的離線分析：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;透過 &lt;code&gt;dbghelp.dll&lt;/code&gt; 的 &lt;code&gt;MiniDumpWriteDump&lt;/code&gt;，只帶上 &lt;code&gt;MiniDumpWithHandleData | MiniDumpWithThreadInfo&lt;/code&gt;（旗標值 &lt;code&gt;0x1004&lt;/code&gt;），對 PID &lt;code&gt;67864&lt;/code&gt; 拍下一份大約 &lt;strong&gt;1.7 MB&lt;/strong&gt; 的輕量 minidump，既不收整塊 12 GB 的私有記憶體（private bytes），也不影響行程運作。&lt;/li&gt;
+&lt;li&gt;寫一支 Python stack walker，呼叫 &lt;code&gt;dbghelp.dll&lt;/code&gt; 的 &lt;code&gt;SymInitializeW&lt;/code&gt;、&lt;code&gt;StackWalk64&lt;/code&gt;、&lt;code&gt;SymFunctionTableAccess64&lt;/code&gt;、&lt;code&gt;SymGetModuleBase64&lt;/code&gt; 與 &lt;code&gt;SymFromAddr&lt;/code&gt; 展開堆疊。因為這份輕量 dump 沒有內含所有載入 DLL 的完整映像，記憶體讀取回呼採用&lt;strong&gt;混合策略&lt;/strong&gt;：執行緒的 stack 位元組從離線 &lt;code&gt;.dmp&lt;/code&gt; 快照讀取，而 x64 堆疊展開所需的 PE unwind tables（&lt;code&gt;.pdata&lt;/code&gt;）則以唯讀權限（&lt;code&gt;PROCESS_VM_READ&lt;/code&gt;）直接向活著的 &lt;code&gt;Lightroom.exe&lt;/code&gt; 查詢。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;到了拍下 minidump 快照的這個時間點，行程內的執行緒數比剛才做 WCT 掃描時多了 1 條（從 203 條變成 204 條）。展開全部 204 條執行緒後，共歸納出 58 組不重複的 call stack。絕大多數都在正常待命，像是 &lt;code&gt;NtUserGetMessage&lt;/code&gt;、&lt;code&gt;AgTransitQueue_dequeueToLuaState&lt;/code&gt;、&lt;code&gt;TpCallbackMayRunLong&lt;/code&gt;、&lt;code&gt;Cnd_wait&lt;/code&gt; 這類閒置迴圈。&lt;/p&gt;
+&lt;p&gt;但在這 58 組堆疊裡，有 &lt;strong&gt;兩組共 6 條執行緒&lt;/strong&gt; 立刻跳了出來（以下兩段堆疊皆為節錄，&lt;code&gt;...&lt;/code&gt; 表示省略的中間框架，&lt;code&gt;#&lt;/code&gt; 後為整理註記）。&lt;/p&gt;
+&lt;h3 id=&#34;5-條-cameraraw-匯出算圖執行緒&#34;&gt;5 條 CameraRaw 匯出算圖執行緒&lt;/h3&gt;
+&lt;p&gt;&lt;code&gt;TID 69828&lt;/code&gt;、&lt;code&gt;69048&lt;/code&gt;、&lt;code&gt;50488&lt;/code&gt;、&lt;code&gt;53804&lt;/code&gt;、&lt;code&gt;66244&lt;/code&gt; 五條執行緒全數停在完全相同的呼叫鏈上：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;ntdll.dll!NtWaitForSingleObject
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;KERNELBASE.dll!WaitForSingleObjectEx
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x1bf9d1
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x14bb00
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0xe7393
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x107019        # dng_stream::Get
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;...
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll!AgExport_load+0x857d&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;h3 id=&#34;1-條-lua-匯出任務執行緒&#34;&gt;1 條 Lua 匯出任務執行緒&lt;/h3&gt;
+&lt;p&gt;另一條 &lt;code&gt;TID 58040&lt;/code&gt; 走的是寫檔與 C2PA 簽章路徑，但最頂端卻匯流到了跟上面 5 條完全一樣的五個呼叫框架：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;ntdll.dll!NtWaitForSingleObject
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;KERNELBASE.dll!WaitForSingleObjectEx
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x1bf9d1
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x14bb00
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0xe7393
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;CameraRaw.dll+0x10720b        # dng_stream::Put
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;...
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;msvcp140.dll!std::basic_ostream::write
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;...
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;adobe_c2pa.dll!adobe_ai_compliance_workflow_sign
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;...
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;AgKernel.dll!lua_resume&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;再從 minidump 裡檢查這 6 條執行緒傳給 &lt;code&gt;WaitForSingleObjectEx&lt;/code&gt; 的 handle 與逾時參數，細節變得非常耐人尋味：每一條執行緒都在等待&lt;strong&gt;各自獨立的無名核心 &lt;code&gt;Semaphore&lt;/code&gt;&lt;/strong&gt;，且逾時值全都是 &lt;code&gt;INFINITE&lt;/code&gt;（&lt;code&gt;0xffffffff&lt;/code&gt;）。&lt;/p&gt;
+&lt;p&gt;六條執行緒、六個各自獨立的無名 semaphore、停在同一個 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 函式裡——這是典型的自製 user-space condition variable（Adobe DNG SDK 中的 &lt;code&gt;dng_condition&lt;/code&gt;）特徵。這下也完全解釋了為什麼剛才 WCT 會回報零條等待鏈。&lt;/p&gt;
+&lt;h2 id=&#34;拆解-camerarawdlldng_priority_manager-的運作機制&#34;&gt;拆解 CameraRaw.dll：dng_priority_manager 的運作機制&lt;/h2&gt;
+&lt;p&gt;目標已經縮小到 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 裡那幾個連續位址，接下來直接拿出 &lt;code&gt;llvm-objdump -d --x86-asm-syntax=intel&lt;/code&gt; 把這段共用呼叫鏈反組譯出來看（以下以 &lt;code&gt;CR_BASE&lt;/code&gt; 代表 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 在行程中的載入基底位址；其靜態預設 image base 為 &lt;code&gt;0x180000000&lt;/code&gt;）。&lt;/p&gt;
+&lt;p&gt;順著堆疊從最內層往外追，整個同步與排程機制攤開得一清二楚：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;&lt;code&gt;CameraRaw.dll+0x1bf950&lt;/code&gt; / &lt;code&gt;+0x14bae0&lt;/code&gt;&lt;/strong&gt;（&lt;code&gt;dng_condition::Wait&lt;/code&gt;）：將包含該執行緒專屬 semaphore 的 waiter 節點掛進鏈結串列，釋放關聯的 mutex 後呼叫 &lt;code&gt;WaitForSingleObjectEx(hSem, INFINITE)&lt;/code&gt; 進入沉睡。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;&lt;code&gt;CameraRaw.dll+0xe7310&lt;/code&gt;&lt;/strong&gt;（優先權檢查點）：同時被 &lt;code&gt;dng_stream::Get&lt;/code&gt;（在 &lt;code&gt;+0x107014&lt;/code&gt;）與 &lt;code&gt;dng_stream::Put&lt;/code&gt;（在 &lt;code&gt;+0x107206&lt;/code&gt;）呼叫。它會讀取目前執行緒 &lt;code&gt;sniffer-&amp;gt;fPriority&lt;/code&gt;（位於 &lt;code&gt;[rsi + 0x8]&lt;/code&gt;，範圍 &lt;code&gt;0..4&lt;/code&gt;），並對照位於 &lt;code&gt;CR_BASE+0x99b2f30&lt;/code&gt; 的全域優先權管理器（其中各優先權層級的活躍計數陣列 &lt;code&gt;gCount[0..4]&lt;/code&gt; 起始於 &lt;code&gt;+0x99b2f60&lt;/code&gt;，共 5 個 32-bit 計數，涵蓋 &lt;code&gt;+0x99b2f60&lt;/code&gt; 至 &lt;code&gt;+0x99b2f73&lt;/code&gt;）。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;讓位迴圈的判斷邏輯&lt;/strong&gt;：&lt;code&gt;CameraRaw.dll+0xe7310&lt;/code&gt; 會先掃描 &lt;code&gt;gCount[0..4]&lt;/code&gt;，找出目前 &lt;code&gt;gCount[k] != 0&lt;/code&gt; 的最高優先權等級 &lt;code&gt;highest_active_priority&lt;/code&gt;。只要 &lt;code&gt;sniffer-&amp;gt;fPriority &amp;lt; highest_active_priority&lt;/code&gt;，就待在迴圈裡反覆呼叫 &lt;code&gt;dng_condition::Wait(&amp;amp;gPriorityCondition, &amp;amp;gPriorityMutex, INFINITE)&lt;/code&gt;，直到高優先權工作結束。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;&lt;code&gt;CameraRaw.dll+0xe71a0&lt;/code&gt; / &lt;code&gt;+0xe7260&lt;/code&gt; / &lt;code&gt;+0xe7000&lt;/code&gt;&lt;/strong&gt;（&lt;code&gt;dng_priority_waiter&lt;/code&gt;）：以 RAII 風格管理優先權門檻的建構子與解構子。建立 &lt;code&gt;dng_priority_waiter(priority, name)&lt;/code&gt; 時會遞增 &lt;code&gt;gCount[priority]&lt;/code&gt;；銷毀時則遞減計數，若最高活躍門檻因此下降，就對 &lt;code&gt;gPriorityCondition&lt;/code&gt; 發出廣播喚醒正在排隊的低優先權執行緒。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;figure&gt;
+    &lt;img src=&#34;https://blog.simplypatrick.com/posts/2026/12-23-debugging-lightroom-classic-export-hang/priority-blocking-flow.svg&#34; alt=&#34;CameraRaw.dll dng_priority_manager 阻斷六條匯出執行緒架構圖&#34; decoding=&#34;async&#34; loading=&#34;lazy&#34; class=&#34;img-responsive post-image&#34;&gt;
+    &lt;figcaption&gt;圖 2：gTrackingWaiter 透過 dng_priority_waiter 將 gCount[2] 維持在 1，導致六條 fPriority = 1 的匯出執行緒在 dng_stream::Get / Put 被迫進入無限等待&lt;/figcaption&gt;
+  &lt;/figure&gt;
+&lt;h3 id=&#34;讀取活體記憶體當場確認現場狀態&#34;&gt;讀取活體記憶體，當場確認現場狀態&lt;/h3&gt;
+&lt;p&gt;推論寫得再漂亮，還是得拿活體記憶體的實際數值來驗證。以唯讀方式開啟 PID &lt;code&gt;67864&lt;/code&gt;，直接讀取 &lt;code&gt;CR_BASE+0x99b2f60&lt;/code&gt; 處的 &lt;code&gt;gCount[0..4]&lt;/code&gt;：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;gCount[0..4] = (0, 0, 1, 0, 0)&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;果然，優先權等級 &lt;code&gt;2&lt;/code&gt;（&lt;code&gt;dng_priority_medium&lt;/code&gt;）的活躍計數正牢牢停在 &lt;strong&gt;&lt;code&gt;1&lt;/code&gt;&lt;/strong&gt;。&lt;/p&gt;
+&lt;p&gt;接著順著前面那 6 條卡住的匯出執行緒堆疊，逐一回讀它們各自的 &lt;code&gt;sniffer-&amp;gt;fPriority&lt;/code&gt;：5 條卡在 &lt;code&gt;dng_stream::Get&lt;/code&gt; 的算圖 worker，加上 1 條卡在 &lt;code&gt;dng_stream::Put&lt;/code&gt; / C2PA 簽章的 Lua 任務執行緒，&lt;strong&gt;全部 6 條的 &lt;code&gt;fPriority&lt;/code&gt; 都是 &lt;code&gt;1&lt;/code&gt;&lt;/strong&gt;。&lt;/p&gt;
+&lt;p&gt;因為 &lt;code&gt;1 &amp;lt; 2&lt;/code&gt;，這 6 條匯出執行緒既沒有壞掉、也沒有發生死鎖，它們只是非常守規矩地依照 &lt;code&gt;dng_priority_manager&lt;/code&gt; 的規則靠邊停車，苦苦等著那個把優先權門檻拉到 &lt;code&gt;2&lt;/code&gt; 的傢伙收工。&lt;/p&gt;
+&lt;h2 id=&#34;在-163-mb-的二進位檔裡找出元兇&#34;&gt;在 163 MB 的二進位檔裡找出元兇&lt;/h2&gt;
+&lt;p&gt;問題立刻收斂成一個很精準的查詢：到底是誰建立了那個把 &lt;code&gt;gCount[2]&lt;/code&gt; 設成 &lt;code&gt;1&lt;/code&gt; 的 &lt;code&gt;dng_priority_waiter&lt;/code&gt;，而且一直沒有把它銷毀？&lt;/p&gt;
+&lt;p&gt;我掃描了這份 163 MB &lt;code&gt;CameraRaw.dll&lt;/code&gt; 的 &lt;code&gt;.text&lt;/code&gt; 區段，搜尋所有對 &lt;code&gt;dng_priority_waiter&lt;/code&gt; 建構子（&lt;code&gt;+0xe71a0&lt;/code&gt;）的直接呼叫指令，並交叉比對以 RIP-relative 定址參考 &lt;code&gt;gCount[0..4]&lt;/code&gt; 的位置（後者主要落在 &lt;code&gt;dng_priority_manager&lt;/code&gt; 與 &lt;code&gt;dng_priority_waiter&lt;/code&gt; 自身維護計數的函式內）。&lt;/p&gt;
+&lt;p&gt;結果出乎意料地乾淨——在靜態掃描 &lt;code&gt;.text&lt;/code&gt; 區段找到的直接呼叫中，建構 &lt;code&gt;dng_priority_waiter&lt;/code&gt; 的呼叫點&lt;strong&gt;只有唯一一個&lt;/strong&gt;：位於函式 &lt;code&gt;CameraRaw.dll+0x10082e0&lt;/code&gt; 內的 &lt;code&gt;CameraRaw.dll+0x100836e&lt;/code&gt;，傳入的建構參數清清楚楚寫著 &lt;code&gt;dng_priority_waiter(2, &amp;quot;tracking-priority&amp;quot;)&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;接著以靜態 image base 算出的絕對位址 &lt;code&gt;0x1810082e0&lt;/code&gt;（即 &lt;code&gt;0x180000000 + 0x10082e0&lt;/code&gt;），在 &lt;code&gt;CameraRaw.dll&lt;/code&gt; 裡反查它出現在哪一張 Lua &lt;code&gt;luaL_Reg&lt;/code&gt; 註冊表中，立刻拿到了這個 C 函式暴露給 Lua 層的正式名稱：&lt;strong&gt;&lt;code&gt;turnMouseTrackingOnOff&lt;/code&gt;&lt;/strong&gt;。&lt;/p&gt;
+&lt;p&gt;以下是根據 &lt;code&gt;CameraRaw.dll+0x10082e0&lt;/code&gt; 反組譯結果還原出的邏輯示意（非原始碼逐字摘錄）：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-cpp&#34; data-lang=&#34;cpp&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#75715e&#34;&gt;// 根據 CameraRaw.dll+0x10082e0 反組譯還原之邏輯示意
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;static&lt;/span&gt; std&lt;span style=&#34;color:#f92672&#34;&gt;::&lt;/span&gt;unique_ptr&lt;span style=&#34;color:#f92672&#34;&gt;&amp;lt;&lt;/span&gt;dng_priority_waiter&lt;span style=&#34;color:#f92672&#34;&gt;&amp;gt;&lt;/span&gt; gTrackingWaiter; &lt;span style=&#34;color:#75715e&#34;&gt;// 位於 CR_BASE+0x98bcc70
+&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;&lt;span style=&#34;color:#66d9ef&#34;&gt;int&lt;/span&gt; &lt;span style=&#34;color:#a6e22e&#34;&gt;turnMouseTrackingOnOff&lt;/span&gt;(lua_State &lt;span style=&#34;color:#f92672&#34;&gt;*&lt;/span&gt;L) {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (lua_toboolean(L, &lt;span style=&#34;color:#ae81ff&#34;&gt;1&lt;/span&gt;)) {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;        &lt;span style=&#34;color:#66d9ef&#34;&gt;if&lt;/span&gt; (&lt;span style=&#34;color:#f92672&#34;&gt;!&lt;/span&gt;gTrackingWaiter) {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;            gTrackingWaiter.reset(
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;                &lt;span style=&#34;color:#66d9ef&#34;&gt;new&lt;/span&gt; dng_priority_waiter(&lt;span style=&#34;color:#ae81ff&#34;&gt;2&lt;/span&gt;, &lt;span style=&#34;color:#e6db74&#34;&gt;&amp;#34;tracking-priority&amp;#34;&lt;/span&gt;)
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;            );
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;        }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    } &lt;span style=&#34;color:#66d9ef&#34;&gt;else&lt;/span&gt; {
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;        gTrackingWaiter.reset(&lt;span style=&#34;color:#66d9ef&#34;&gt;nullptr&lt;/span&gt;);
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    }
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;    &lt;span style=&#34;color:#66d9ef&#34;&gt;return&lt;/span&gt; &lt;span style=&#34;color:#ae81ff&#34;&gt;0&lt;/span&gt;;
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;}&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;再次讀取執行中 &lt;code&gt;Lightroom.exe&lt;/code&gt; 的活體記憶體，這次直指 &lt;code&gt;CR_BASE+0x98bcc70&lt;/code&gt;：&lt;/p&gt;
+
+  &lt;div class=&#34;highlight&#34;&gt;&lt;pre tabindex=&#34;0&#34; style=&#34;color:#f8f8f2;background-color:#272822;tab-size:4;-webkit-text-size-adjust:none&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;gTrackingWaiter = 0x16c508e20
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  priority = 2
+&lt;/span&gt;&lt;/span&gt;&lt;span style=&#34;display:flex&#34;&gt;&lt;span&gt;  name     = &amp;#34;tracking-priority&amp;#34;&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;
+
+&lt;p&gt;到這裡已經人贓俱獲。最後一步是往外層追，看看 Lightroom 的哪個模組會呼叫這個透過 Lua 暴露的 &lt;code&gt;turnMouseTrackingOnOff&lt;/code&gt;。掃描 Lightroom 安裝目錄下的模組後，在 &lt;code&gt;Develop.lrmodule&lt;/code&gt;（Lightroom 封裝 Develop 模組 Lua 腳本的套件）裡找到唯一的呼叫處：&lt;code&gt;maybeBlackoutCanWaitBackgroundThreads&lt;/code&gt;，旁邊還帶著一行一目了然的除錯字串 &lt;code&gt;&amp;quot;Black out background tasks: &amp;quot;&lt;/code&gt;。&lt;/p&gt;
+&lt;h2 id=&#34;原本的設計意圖以及失靈的邊界條件&#34;&gt;原本的設計意圖，以及失靈的邊界條件&lt;/h2&gt;
+&lt;p&gt;把這一切拼起來之後，Lightroom 團隊原本的設計邏輯其實非常合理：當使用者在 Develop（編輯相片）模組拖動曝光、對比或色溫滑桿時，為了讓即時預覽畫面不跟背景算圖搶 CPU 與磁碟 I/O，&lt;code&gt;Develop.lrmodule&lt;/code&gt; 會透過 &lt;code&gt;turnMouseTrackingOnOff(true)&lt;/code&gt; 建立 &lt;code&gt;gTrackingWaiter&lt;/code&gt;，把 CameraRaw 的優先權門檻暫時抬升到 &lt;code&gt;2&lt;/code&gt;（&lt;code&gt;&amp;quot;tracking-priority&amp;quot;&lt;/code&gt;）。如此一來，所有背景匯出與預覽算圖執行緒（&lt;code&gt;fPriority = 1&lt;/code&gt;）在進入 &lt;code&gt;dng_stream::Get&lt;/code&gt; 或 &lt;code&gt;dng_stream::Put&lt;/code&gt; 時就會立刻禮讓；等到滑鼠放開滑桿、觸發 &lt;code&gt;stopTracking&lt;/code&gt; 時，再呼叫 &lt;code&gt;turnMouseTrackingOnOff(false)&lt;/code&gt; 釋放 &lt;code&gt;gTrackingWaiter&lt;/code&gt;，把門檻降回 &lt;code&gt;0&lt;/code&gt; 並喚醒所有背景任務。&lt;/p&gt;
+&lt;p&gt;這套機制在單純用滑鼠操作時運作順暢，但在跨模組切換與外掛生態的邊界條件下就容易留下破口。&lt;/p&gt;
+&lt;p&gt;回頭對照一開始在 &lt;code&gt;lrc_console.log&lt;/code&gt; 看到的時間線：Lightroom 早在 &lt;code&gt;03:05:39&lt;/code&gt; 就已經從 Develop 模組切換到 &lt;strong&gt;Library（圖庫）模組&lt;/strong&gt;，可是在我們檢查活體記憶體時，&lt;code&gt;gTrackingWaiter&lt;/code&gt; 依然穩穩地活著，沒有被任何人清掉。從當下的環境線索與實作觀察來看，有兩條最值得懷疑的誘發路徑（仍屬推論，尚未錄製重現事件確認）：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;在 tracking 狀態尚未收尾時直接切換模組&lt;/strong&gt;：如果離開 Develop 進入 Library 的瞬間 tracking 還沒結束，且模組切換沒有對稱呼叫 &lt;code&gt;turnMouseTrackingOnOff(false)&lt;/code&gt;，進入 Library 後就不再有滑桿放開事件來幫忙清掉它。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;外部控制器外掛的互動邊界&lt;/strong&gt;：檢查已安裝的 &lt;code&gt;Tourbox.lrplugin&lt;/code&gt; 確實發現，它在調整參數時呼叫了 &lt;code&gt;LrDevelopController.setValue(...)&lt;/code&gt; 而沒有呼叫 &lt;code&gt;LrDevelopController.stopTracking()&lt;/code&gt;。雖然 Lightroom SDK 文件記載 &lt;code&gt;LrDevelopController&lt;/code&gt; 的 tracking 狀態一般會在停止調整一段時間後自動關閉（預設 2 秒，且 &lt;code&gt;stopTracking()&lt;/code&gt; 需在 Develop 模組作用時呼叫），但單純從外掛原始碼無法排除它在特定時機點與模組切換交錯時，導致背景遮蔽狀態未能順利收尾的可能。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;由於現場沒有事發當時的完整輸入紀錄，無法百分百斷言這次究竟是哪一條路徑（或兩者疊加）造成的；能透過活體記憶體百分之百確認的事實是：切到 Library 模組之後，&lt;code&gt;gTrackingWaiter&lt;/code&gt; 並未被釋放，&lt;code&gt;gCount[2]&lt;/code&gt; 一直維持在 &lt;code&gt;1&lt;/code&gt;，進而讓所有優先權低於 &lt;code&gt;2&lt;/code&gt; 的匯出執行緒陷入無限期等待。&lt;/p&gt;
+&lt;h2 id=&#34;不用重開軟體的快速解法&#34;&gt;不用重開軟體的快速解法&lt;/h2&gt;
+&lt;p&gt;既然我們已經確認 &lt;code&gt;turnMouseTrackingOnOff(false)&lt;/code&gt; 會把 &lt;code&gt;gTrackingWaiter&lt;/code&gt; 設為 &lt;code&gt;nullptr&lt;/code&gt;、將 &lt;code&gt;gCount[2]&lt;/code&gt; 遞減回 &lt;code&gt;0&lt;/code&gt;，並由 &lt;code&gt;dng_priority_waiter&lt;/code&gt; 解構子廣播喚醒 &lt;code&gt;gPriorityCondition&lt;/code&gt;，那其實根本不需要重開 Lightroom Classic，也不用把排隊中的匯出工作全部砍掉重來。&lt;/p&gt;
+&lt;p&gt;解法簡單到有點好笑：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;按下 &lt;code&gt;D&lt;/code&gt; 切回 &lt;strong&gt;Develop&lt;/strong&gt; 模組。&lt;/li&gt;
+&lt;li&gt;用滑鼠隨便抓一個滑桿稍微拖動一下，然後放開滑鼠按鍵（再按 &lt;code&gt;Ctrl+Z&lt;/code&gt; 把數值復原）。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;滑鼠放開的那一瞬間，Lightroom 就會正常走完 &lt;code&gt;stopTracking&lt;/code&gt; ➔ &lt;code&gt;turnMouseTrackingOnOff(false)&lt;/code&gt; 流程，銷毀那個卡住全域優先權門檻的 &lt;code&gt;gTrackingWaiter&lt;/code&gt;。原本卡在背景停滯不動的匯出工作立刻恢復推進，進度條重新往前跑，整批照片順利匯出完成（代表先前被門檻擋住的 6 條執行緒都已順利脫困）。&lt;/p&gt;
+&lt;h2 id=&#34;這次除錯帶來的幾個收穫&#34;&gt;這次除錯帶來的幾個收穫&lt;/h2&gt;
+&lt;p&gt;回頭看這整個從一頭霧水到免重開解套的過程，有幾個除錯習慣與系統設計的體會蠻值得記下來：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;最吵的錯誤訊息未必是元兇&lt;/strong&gt;：每 15 秒不斷洗版的 &lt;code&gt;Critical&lt;/code&gt; 記憶體壓力警告看起來非常有說服力，數值上系統 commit 也真的衝到 94%。如果沒有先把 0% CPU 與近乎零 I/O 這組物理現象擺在旁邊交叉比對，很容易就會被拉去清理記憶體、重開軟體，永遠不知道真正的卡點在哪裡。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;認識診斷工具的觀測邊界&lt;/strong&gt;：WCT 回報零條等待鏈並不是浪費時間——它幫我們迅速排除了 OS 層級的鎖競爭與視窗訊息死鎖，直接把注意力指向 user-space 條件變數與無名 semaphore。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;用非侵入式手段保留現場&lt;/strong&gt;：1.7 MB 的輕量 minidump 加上從活體行程唯讀 &lt;code&gt;.pdata&lt;/code&gt; 的混合 stack walking，是個在 Windows 上相當實用的組合。既不用冒著弄崩目標程式的風險掛上即時除錯器，又能把所有執行緒的堆疊與關鍵全域變數精準核對出來。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;成對狀態機需要防禦性收尾&lt;/strong&gt;：像 &lt;code&gt;turnMouseTrackingOnOff(true)&lt;/code&gt; 與 &lt;code&gt;turnMouseTrackingOnOff(false)&lt;/code&gt; 這種會直接暫停所有低優先權背景管線的全域開關，如果只依賴呼叫端嚴格成對操作，在模組切換或第三方外掛介入時就很容易留下孤兒狀態。要是在模組切換（&lt;code&gt;Module Switched&lt;/code&gt;）或閒置逾時時補上一道防禦性重設，這類「一卡就是永遠」的狀況其實完全可以避免。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;下次如果再碰到 Lightroom Classic 介面順得很、匯出進度條卻死活不動，別急著開工作管理員結束工作——先按個 &lt;code&gt;D&lt;/code&gt; 切回 Develop 模組、拉一下滑桿再放開，說不定就能救回你正在排隊的整批匯出任務。&lt;/p&gt;
+</description>
+    </item>
+    
+  </channel>
+</rss>
